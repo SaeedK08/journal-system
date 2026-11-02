@@ -1,0 +1,37 @@
+services:
+  db:
+    image: mysql:8.4
+    container_name: journal-db
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_DATABASE: journal
+      MYSQL_USER: saeed
+      MYSQL_PASSWORD: skassab123
+    ports:
+      - "3306:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ./backend
+    container_name: journal-backend
+    ports:
+      - "8080:8080"
+    environment:
+      DB_URL: jdbc:mysql://db:3306/journal
+      DB_USER: saeed
+      DB_PASSWORD: skassab123
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    container_name: journal-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
