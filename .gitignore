@@ -61,3 +61,7 @@ dist-ssr
 .env
 .env.*
 !.env.example
+
+# Local context notes
+CONTEXT.md
+HAPI-FHIR.md
