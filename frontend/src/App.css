@@ -144,6 +144,16 @@ body {
   margin-bottom: 16px;
 }
 
+.success-banner {
+  background-color: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #15803d;
+  padding: 10px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
 .verified-box {
   background-color: #f0fdf4;
   border: 1px solid #bbf7d0;

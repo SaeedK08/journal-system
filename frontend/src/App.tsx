@@ -644,6 +644,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(() => getStoredUser())
   const [isLogin, setIsLogin] = useState<boolean>(() => window.location.pathname !== '/signup')
   const [error, setError] = useState<string | null>(null)
+  const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
   // Auth / Signup state
@@ -689,6 +690,7 @@ export default function App() {
     const handlePopState = () => {
       setIsLogin(window.location.pathname !== '/signup')
       setError(null)
+      setSuccessMessage(null)
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
@@ -697,6 +699,7 @@ export default function App() {
   const switchTab = (toLogin: boolean) => {
     setIsLogin(toLogin)
     setError(null)
+    setSuccessMessage(null)
     setIdentity(null)
     setIdentifier('')
     setEmail('')
@@ -708,6 +711,7 @@ export default function App() {
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
+    setSuccessMessage(null)
     if (!identifier.trim()) {
       setError('Ange personnummer eller personal-ID.')
       return
@@ -727,15 +731,19 @@ export default function App() {
   const handleSubmitCredentials = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
+    setSuccessMessage(null)
 
     setLoading(true)
     try {
-      let loggedInUser: User
       if (isLogin) {
-        loggedInUser = await login({ email: email.trim(), password })
+        const loggedInUser = await login({ email: email.trim(), password })
+        setStoredUser(loggedInUser)
+        setUser(loggedInUser)
+        setPassword('')
+        window.history.pushState(null, '', '/')
       } else {
         if (!identity) return
-        loggedInUser = await signup({
+        await signup({
           fhirId: identity.fhirId,
           firstName: identity.firstName,
           lastName: identity.lastName,
@@ -743,12 +751,13 @@ export default function App() {
           email: email.trim(),
           password,
         })
+        setIsLogin(true)
+        setPassword('')
+        setIdentity(null)
+        setIdentifier('')
+        setSuccessMessage('Konto skapat! Vänligen logga in med dina uppgifter.')
+        window.history.pushState(null, '', '/login')
       }
-
-      setStoredUser(loggedInUser)
-      setUser(loggedInUser)
-      setPassword('')
-      window.history.pushState(null, '', '/')
     } catch (err: any) {
       setError(err.message || 'Inloggning/registrering misslyckades')
     } finally {
@@ -1213,6 +1222,7 @@ export default function App() {
       </div>
 
       {error && <div className="error-banner">{error}</div>}
+      {successMessage && <div className="success-banner">{successMessage}</div>}
 
       {isLogin ? (
         <form onSubmit={handleSubmitCredentials}>

@@ -61,7 +61,12 @@ dist-ssr
 .env
 .env.*
 !.env.example
+hurl-tests/vars.env
+
+
 
 # Local context notes
 CONTEXT.md
 HAPI-FHIR.md
+docs/
+
