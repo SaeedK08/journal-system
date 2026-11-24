@@ -116,6 +116,10 @@ export async function apiFetch(url: string, options: RequestInit = {}) {
     if (user.fhirId) {
       headers.set('X-User-FhirId', user.fhirId);
     }
+    const fullName = `${user.firstName || ''} ${user.lastName || ''}`.trim();
+    if (fullName) {
+      headers.set('X-User-Name', fullName);
+    }
   }
 
   if (options.body && !headers.has('Content-Type')) {

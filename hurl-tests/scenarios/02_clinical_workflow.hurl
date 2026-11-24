@@ -14,6 +14,8 @@ Content-Type: application/json
 HTTP 200
 [Captures]
 doctor_id: jsonpath "$.id"
+doctor_first_name: jsonpath "$.firstName"
+doctor_last_name: jsonpath "$.lastName"
 [Asserts]
 jsonpath "$.role" == "DOCTOR"
 jsonpath "$.firstName" == "Viktor"
@@ -31,6 +33,8 @@ Content-Type: application/json
 HTTP 200
 [Captures]
 patient_id: jsonpath "$.id"
+patient_first_name: jsonpath "$.firstName"
+patient_last_name: jsonpath "$.lastName"
 [Asserts]
 jsonpath "$.role" == "PATIENT"
 
@@ -41,6 +45,7 @@ GET {{host}}/api/clinical/patients/{{patient_fhir_id}}
 X-User-Id: {{doctor_id}}
 X-User-Role: DOCTOR
 X-User-FhirId: {{doctor_fhir_id}}
+X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
 HTTP 200
 [Asserts]
 header "Content-Type" contains "application/json"
@@ -57,6 +62,7 @@ GET {{host}}/api/clinical/patients/{{patient_fhir_id}}/journal
 X-User-Id: {{doctor_id}}
 X-User-Role: DOCTOR
 X-User-FhirId: {{doctor_fhir_id}}
+X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
 HTTP 200
 [Asserts]
 header "Content-Type" contains "application/json"
@@ -71,6 +77,7 @@ GET {{host}}/api/clinical/patients/{{patient_fhir_id}}/journal
 X-User-Id: {{patient_id}}
 X-User-Role: PATIENT
 X-User-FhirId: {{patient_fhir_id}}
+X-User-Name: {{patient_first_name}} {{patient_last_name}}
 HTTP 200
 [Asserts]
 header "Content-Type" contains "application/json"
@@ -84,6 +91,7 @@ Content-Type: application/json
 X-User-Id: {{doctor_id}}
 X-User-Role: DOCTOR
 X-User-FhirId: {{doctor_fhir_id}}
+X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
 {
   "diagnosis": "Akut faryngit (Halsfluss)",
   "note": "Patient uppvisar rodnat svalg och feber sedan 2 dagar."
@@ -107,6 +115,7 @@ Content-Type: application/json
 X-User-Id: {{doctor_id}}
 X-User-Role: DOCTOR
 X-User-FhirId: {{doctor_fhir_id}}
+X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
 {
   "text": "Strep-A snabbtest positivt. Ordinerar Kåvepenin 1g x 3 i 10 dagar."
 }
@@ -128,6 +137,7 @@ Content-Type: application/json
 X-User-Id: {{patient_id}}
 X-User-Role: PATIENT
 X-User-FhirId: {{patient_fhir_id}}
+X-User-Name: {{patient_first_name}} {{patient_last_name}}
 {
   "diagnosis": "Obehörigt försök att sätta diagnos"
 }
@@ -142,6 +152,7 @@ GET {{host}}/api/clinical/patients/different-patient-fhir-id-9999/journal
 X-User-Id: {{patient_id}}
 X-User-Role: PATIENT
 X-User-FhirId: {{patient_fhir_id}}
+X-User-Name: {{patient_first_name}} {{patient_last_name}}
 HTTP 403
 [Asserts]
 jsonpath "$.message" contains "Not authorized to access other patients' records"
@@ -154,6 +165,7 @@ Content-Type: application/json
 X-User-Id: {{doctor_id}}
 X-User-Role: DOCTOR
 X-User-FhirId: {{doctor_fhir_id}}
+X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
 {
   "diagnosis": "   "
 }

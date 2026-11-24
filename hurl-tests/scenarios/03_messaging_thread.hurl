@@ -14,6 +14,8 @@ Content-Type: application/json
 HTTP 200
 [Captures]
 patient_id: jsonpath "$.id"
+patient_first_name: jsonpath "$.firstName"
+patient_last_name: jsonpath "$.lastName"
 [Asserts]
 jsonpath "$.role" == "PATIENT"
 
@@ -29,6 +31,8 @@ Content-Type: application/json
 HTTP 200
 [Captures]
 doctor_id: jsonpath "$.id"
+doctor_first_name: jsonpath "$.firstName"
+doctor_last_name: jsonpath "$.lastName"
 [Asserts]
 jsonpath "$.role" == "DOCTOR"
 
@@ -39,6 +43,7 @@ GET {{host}}/api/messages/recipients
 X-User-Id: {{patient_id}}
 X-User-Role: PATIENT
 X-User-FhirId: {{patient_fhir_id}}
+X-User-Name: {{patient_first_name}} {{patient_last_name}}
 HTTP 200
 [Asserts]
 header "Content-Type" contains "application/json"
@@ -52,6 +57,7 @@ Content-Type: application/json
 X-User-Id: {{patient_id}}
 X-User-Role: PATIENT
 X-User-FhirId: {{patient_fhir_id}}
+X-User-Name: {{patient_first_name}} {{patient_last_name}}
 {
   "recipientId": "{{doctor_id}}",
   "subject": "Fråga om Kåvepenin dosering",
@@ -77,6 +83,7 @@ GET {{host}}/api/messages/inbox
 X-User-Id: {{doctor_id}}
 X-User-Role: DOCTOR
 X-User-FhirId: {{doctor_fhir_id}}
+X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
 HTTP 200
 [Asserts]
 header "Content-Type" contains "application/json"
@@ -91,6 +98,7 @@ Content-Type: application/json
 X-User-Id: {{doctor_id}}
 X-User-Role: DOCTOR
 X-User-FhirId: {{doctor_fhir_id}}
+X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
 {
   "content": "Ta tabletterna i samband med måltid för bäst tolerans."
 }
@@ -110,6 +118,7 @@ GET {{host}}/api/messages/conversations/{{conversation_id}}
 X-User-Id: {{patient_id}}
 X-User-Role: PATIENT
 X-User-FhirId: {{patient_fhir_id}}
+X-User-Name: {{patient_first_name}} {{patient_last_name}}
 HTTP 200
 [Asserts]
 header "Content-Type" contains "application/json"
@@ -127,6 +136,7 @@ Content-Type: application/json
 X-User-Id: {{doctor_id}}
 X-User-Role: DOCTOR
 X-User-FhirId: {{doctor_fhir_id}}
+X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
 {
   "recipientId": "{{patient_id}}",
   "subject": "Obehörigt initiativ",
@@ -143,6 +153,7 @@ GET {{host}}/api/messages/recipients
 X-User-Id: {{doctor_id}}
 X-User-Role: DOCTOR
 X-User-FhirId: {{doctor_fhir_id}}
+X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
 HTTP 403
 [Asserts]
 jsonpath "$.message" == "Only patients can query available recipients"
@@ -154,6 +165,7 @@ GET {{host}}/api/messages/conversations/{{conversation_id}}
 X-User-Id: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
 X-User-Role: PATIENT
 X-User-FhirId: outsider-fhir-id
+X-User-Name: Outsider
 HTTP 403
 [Asserts]
 jsonpath "$.message" == "Not authorized to view this conversation"
@@ -166,6 +178,7 @@ Content-Type: application/json
 X-User-Id: {{patient_id}}
 X-User-Role: PATIENT
 X-User-FhirId: {{patient_fhir_id}}
+X-User-Name: {{patient_first_name}} {{patient_last_name}}
 {
   "recipientId": "{{patient_id}}",
   "subject": "Anteckning till mig själv",

@@ -15,11 +15,11 @@ services:
       timeout: 3s
       retries: 20
 
-  backend:
-    build: ./backend
-    container_name: journal-backend
+  user-service:
+    build: ./services/user
+    container_name: journal-user-service
     ports:
-      - "8080:8080"
+      - "8081:8081"
     environment:
       DB_URL: jdbc:mysql://db:3306/journal
       DB_USER: saeed
@@ -28,10 +28,33 @@ services:
       db:
         condition: service_healthy
 
+  clinical-service:
+    build: ./services/clinical
+    container_name: journal-clinical-service
+    ports:
+      - "8082:8082"
+    # should it depend on a service?
+
+  message-service:
+    build: ./services/message
+    container_name: journal-message-service
+    ports:
+      - "8083:8083"
+    environment:
+      DB_URL: jdbc:mysql://db:3306/journal
+      DB_USER: saeed
+      DB_PASSWORD: skassab123
+      USER_SERVICE_URL: http://user-service:8081
+    depends_on:
+      db:
+        condition: service_healthy
+
   frontend:
     build: ./frontend
     container_name: journal-frontend
     ports:
-      - "3000:80"
+      - "8080:80"
     depends_on:
-      - backend
+      - user-service
+      - clinical-service
+      - message-service
