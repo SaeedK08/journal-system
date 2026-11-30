@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-pvc          # Name of the storage claim
+spec:
+  accessModes:
+    - ReadWriteOnce        # Mounted by one node at a time
+  resources:
+    requests:
+      storage: 1Gi

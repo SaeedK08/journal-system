@@ -13,7 +13,7 @@ import java.util.UUID;
 
 @Component
 public class AuthFilter extends OncePerRequestFilter {
-    private static final Set<String> OPEN_PATHS = Set.of("/api/clinical/lookup");
+    private static final Set<String> OPEN_PATHS = Set.of("/api/clinical/lookup", "/api/ping");
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
         return "OPTIONS".equals(request.getMethod()) ||

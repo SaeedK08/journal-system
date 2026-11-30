@@ -8,14 +8,17 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.Set;
 import java.util.UUID;
 
 @Component
 public class AuthFilter extends OncePerRequestFilter {
+    private static final Set<String> OPEN_PATHS = Set.of("/api/ping");
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return "OPTIONS".equalsIgnoreCase(request.getMethod());
+        return "OPTIONS".equalsIgnoreCase(request.getMethod()) ||
+                OPEN_PATHS.contains(request.getRequestURI());
     }
 
     @Override

@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clinical-service-deployment
+  labels:
+    app: clinical-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: clinical-service
+  template:
+    metadata:
+      labels:
+        app: clinical-service
+    spec:
+      containers:
+        - name: clinical-service
+          image: journal-system-clinical-service:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8082
+          readinessProbe:
+            httpGet:
+              path: /api/ping
+              port: 8082
+            initialDelaySeconds: 10           # Give Spring Boot 10s to boot before checking
+            periodSeconds: 5                   # Check every 5s
+
+
+---
+
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: clinical-service
+spec:
+  selector:
+    app: clinical-service
+  ports:
+    - protocol: TCP
+      port: 8082
+      targetPort: 8082

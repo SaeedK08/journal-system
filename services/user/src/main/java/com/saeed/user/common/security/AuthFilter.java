@@ -13,7 +13,7 @@ import java.util.UUID;
 
 @Component
 public class AuthFilter extends OncePerRequestFilter {
-    private static final Set<String> OPEN_PATHS = Set.of("/api/auth/signup", "/api/auth/login");
+    private static final Set<String> OPEN_PATHS = Set.of("/api/auth/signup", "/api/auth/login", "/api/ping");
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
         String path = request.getRequestURI();

@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  DB_URL: jdbc:mysql://mysql-service:3306/journal
+  USER_SERVICE_URL: http://user-service:8081
