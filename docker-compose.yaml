@@ -49,6 +49,38 @@ services:
       db:
         condition: service_healthy
 
+  image-db:
+    image: mysql:8.4
+    container_name: journal-image-db
+    environment:
+      MYSQL_ROOT_PASSWORD: imagerootpass
+      MYSQL_DATABASE: images
+      MYSQL_USER: imageuser
+      MYSQL_PASSWORD: imagepass
+    ports:
+      - "3307:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  image-service:
+    build: ./services/image
+    container_name: journal-image-service
+    ports:
+      - "8084:8084"
+    environment:
+      PORT: 8084
+      DB_HOST: image-db
+      DB_PORT: 3306
+      DB_NAME: images
+      DB_USER: imageuser
+      DB_PASSWORD: imagepass
+    depends_on:
+      image-db:
+        condition: service_healthy
+
   frontend:
     build: ./frontend
     container_name: journal-frontend
@@ -58,3 +90,4 @@ services:
       - user-service
       - clinical-service
       - message-service
+      - image-service

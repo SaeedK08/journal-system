@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: image-db-deployment
+  labels:
+    app: image-db
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: image-db
+  template:
+    metadata:
+      labels:
+        app: image-db
+    spec:
+      containers:
+        - name: image-db
+          image: mysql:8.4
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: image-db-secret
+                  key: mysql-root-password
+            - name: MYSQL_DATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: image-db-secret
+                  key: mysql-database
+            - name: MYSQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: image-db-secret
+                  key: mysql-user
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: image-db-secret
+                  key: mysql-password
+          ports:
+            - containerPort: 3306
+          volumeMounts:
+            - name: image-db-storage
+              mountPath: /var/lib/mysql
+      volumes:
+        - name: image-db-storage
+          persistentVolumeClaim:
+            claimName: image-db-pvc
+
+---
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: image-db-service
+spec:
+  selector:
+    app: image-db
+  ports:
+    - protocol: TCP
+      port: 3306
+      targetPort: 3306

@@ -122,7 +122,7 @@ export async function apiFetch(url: string, options: RequestInit = {}) {
     }
   }
 
-  if (options.body && !headers.has('Content-Type')) {
+  if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
@@ -291,4 +291,73 @@ export async function replyMessage(messageId: string, req: ReplyRequest): Promis
     throw new Error(data.message || `Kunde inte skicka svar (HTTP ${res.status})`);
   }
   return res.json();
+}
+
+export interface ImageMetadata {
+  id: string;
+  patientFhirId: string;
+  uploadedByUserId: string;
+  uploadedByName: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  originalImageId: string | null;
+  createdAt: string;
+}
+
+export async function listPatientImages(patientFhirId: string): Promise<ImageMetadata[]> {
+  const res = await apiFetch(`/api/images/patients/${encodeURIComponent(patientFhirId)}`);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.message || `Kunde inte hämta bilder (HTTP ${res.status})`);
+  }
+  return res.json();
+}
+
+export async function uploadPatientImage(
+  patientFhirId: string,
+  file: File,
+  originalImageId?: string,
+): Promise<ImageMetadata> {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (originalImageId) {
+    formData.append('originalImageId', originalImageId);
+  }
+
+  const res = await apiFetch(`/api/images/patients/${encodeURIComponent(patientFhirId)}`, {
+    method: 'POST',
+    body: formData,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.message || `Kunde inte ladda upp bild (HTTP ${res.status})`);
+  }
+  return res.json();
+}
+
+const imageBlobUrlCache = new Map<string, string>();
+
+export function clearImageBlobCache(): void {
+  for (const url of imageBlobUrlCache.values()) {
+    URL.revokeObjectURL(url);
+  }
+  imageBlobUrlCache.clear();
+}
+
+export async function fetchImageBlobUrl(imageId: string): Promise<string> {
+  const cached = imageBlobUrlCache.get(imageId);
+  if (cached) {
+    return cached;
+  }
+
+  const res = await apiFetch(`/api/images/${encodeURIComponent(imageId)}/file`);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.message || `Kunde inte hämta bildfil (HTTP ${res.status})`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  imageBlobUrlCache.set(imageId, url);
+  return url;
 }

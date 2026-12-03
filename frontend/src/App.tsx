@@ -15,13 +15,17 @@ import {
   getRecipients,
   sendMessage,
   replyMessage,
+  listPatientImages,
+  clearImageBlobCache,
   type User,
   type ClinicalIdentity,
   type PatientDetails,
   type PatientJournal,
   type MessageResponse,
   type Recipient,
+  type ImageMetadata,
 } from './api'
+import { PatientImagesSection } from './PatientImagesSection'
 import './App.css'
 
 // =========================================================
@@ -93,14 +97,24 @@ function formatPeriod(start: string, end: string) {
 }
 
 // 4. Clinical Journal View (Shared by Patient and Doctor)
+type JournalTab = 'conditions' | 'observations' | 'encounters' | 'images'
+
 function JournalSection({
   journal,
+  images,
+  patientFhirId,
+  canUploadImages,
+  onImageUploaded,
   tab,
   onSelectTab,
 }: {
   journal: PatientJournal
-  tab: 'conditions' | 'observations' | 'encounters'
-  onSelectTab: (tab: 'conditions' | 'observations' | 'encounters') => void
+  images: ImageMetadata[]
+  patientFhirId: string
+  canUploadImages: boolean
+  onImageUploaded: (image: ImageMetadata) => void
+  tab: JournalTab
+  onSelectTab: (tab: JournalTab) => void
 }) {
   return (
     <div>
@@ -126,6 +140,13 @@ function JournalSection({
         >
           🏥 Vårdbesök
           <span className="tab-badge">{journal.encounters.length}</span>
+        </button>
+        <button
+          className={`journal-tab-btn ${tab === 'images' ? 'active' : ''}`}
+          onClick={() => onSelectTab('images')}
+        >
+          🖼️ Bilder
+          <span className="tab-badge">{images.length}</span>
         </button>
       </div>
 
@@ -219,6 +240,17 @@ function JournalSection({
             ))
           )}
         </div>
+      )}
+
+      {/* Tab 4: Bilder */}
+      {tab === 'images' && (
+        <PatientImagesSection
+          key={patientFhirId}
+          patientFhirId={patientFhirId}
+          canUpload={canUploadImages}
+          images={images}
+          onImageUploaded={onImageUploaded}
+        />
       )}
     </div>
   )
@@ -657,14 +689,16 @@ export default function App() {
   const [view, setView] = useState<'dashboard' | 'journal' | 'messages'>('dashboard')
   const [patientDetails, setPatientDetails] = useState<PatientDetails | null>(null)
   const [journal, setJournal] = useState<PatientJournal | null>(null)
+  const [patientImages, setPatientImages] = useState<ImageMetadata[]>([])
   const [loadingJournal, setLoadingJournal] = useState(false)
-  const [journalTab, setJournalTab] = useState<'conditions' | 'observations' | 'encounters'>('conditions')
+  const [journalTab, setJournalTab] = useState<JournalTab>('conditions')
 
   // Doctor Patient Lookup state (for Doctors and Staff)
   const [doctorView, setDoctorView] = useState<'patients' | 'messages'>('patients')
   const [doctorPatientId, setDoctorPatientId] = useState('')
   const [doctorSelectedPatient, setDoctorSelectedPatient] = useState<PatientDetails | null>(null)
   const [doctorJournal, setDoctorJournal] = useState<PatientJournal | null>(null)
+  const [doctorImages, setDoctorImages] = useState<ImageMetadata[]>([])
   const [loadingDoctorJournal, setLoadingDoctorJournal] = useState(false)
 
   // Clinical Actions state (Doctor / Staff)
@@ -766,12 +800,15 @@ export default function App() {
   }
 
   const handleLogout = () => {
+    clearImageBlobCache()
     setStoredUser(null)
     setUser(null)
     setPatientDetails(null)
     setJournal(null)
+    setPatientImages([])
     setDoctorSelectedPatient(null)
     setDoctorJournal(null)
+    setDoctorImages([])
     setView('dashboard')
     switchTab(true)
   }
@@ -785,10 +822,14 @@ export default function App() {
 
     setLoadingJournal(true)
     try {
-      const data = await getPatientJournal(targetFhirId)
-      setJournal(data)
+      const [journalData, imagesData] = await Promise.all([
+        getPatientJournal(targetFhirId),
+        listPatientImages(targetFhirId),
+      ])
+      setJournal(journalData)
+      setPatientImages(imagesData)
     } catch (err: any) {
-      setError(err.message || 'Kunde inte hämta journaldata från HAPI')
+      setError(err.message || 'Kunde inte hämta journaldata')
     } finally {
       setLoadingJournal(false)
     }
@@ -809,14 +850,16 @@ export default function App() {
         resolvedFhirId = idResult.fhirId
       }
 
-      // Fetch both demographics and clinical journal in parallel!
-      const [details, journalData] = await Promise.all([
+      // Fetch demographics, clinical journal, and images in parallel!
+      const [details, journalData, imagesData] = await Promise.all([
         getPatientDetails(resolvedFhirId),
         getPatientJournal(resolvedFhirId),
+        listPatientImages(resolvedFhirId),
       ])
 
       setDoctorSelectedPatient(details)
       setDoctorJournal(journalData)
+      setDoctorImages(imagesData)
       setActiveAction(null)
       setActionError(null)
       setActionSuccess(null)
@@ -975,9 +1018,13 @@ export default function App() {
                   <p style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>
                     Hämtar journalposter från HAPI FHIR...
                   </p>
-                ) : journal ? (
+                ) : journal && user.fhirId ? (
                   <JournalSection
                     journal={journal}
+                    images={patientImages}
+                    patientFhirId={user.fhirId}
+                    canUploadImages={false}
+                    onImageUploaded={(img) => setPatientImages((prev) => [img, ...prev])}
                     tab={journalTab}
                     onSelectTab={setJournalTab}
                   />
@@ -1180,6 +1227,10 @@ export default function App() {
                     {doctorJournal && (
                       <JournalSection
                         journal={doctorJournal}
+                        images={doctorImages}
+                        patientFhirId={doctorSelectedPatient.id}
+                        canUploadImages={true}
+                        onImageUploaded={(img) => setDoctorImages((prev) => [img, ...prev])}
                         tab={journalTab}
                         onSelectTab={setJournalTab}
                       />
