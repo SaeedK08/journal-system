@@ -361,3 +361,86 @@ export async function fetchImageBlobUrl(imageId: string): Promise<string> {
   imageBlobUrlCache.set(imageId, url);
   return url;
 }
+
+export interface PatientSummary {
+  id: string;
+  firstName: string;
+  lastName: string;
+  personnummer: string;
+  gender: string;
+  birthDate: string;
+}
+
+export interface PractitionerSummary {
+  id: string;
+  firstName: string;
+  lastName: string;
+  gender: string;
+}
+
+export interface SearchEncounterSummary {
+  id: string;
+  status: string;
+  classCode: string;
+  type: string;
+  reason: string;
+  periodStart: string;
+  periodEnd: string;
+  patientId: string;
+  patientName: string;
+  organizationName: string;
+}
+
+export async function searchPatients(
+  name?: string,
+  condition?: string,
+): Promise<PatientSummary[]> {
+  const params = new URLSearchParams();
+  if (name && name.trim()) params.set('name', name.trim());
+  if (condition && condition.trim()) params.set('condition', condition.trim());
+
+  const res = await apiFetch(`/api/search/patients?${params.toString()}`);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.message || `Kunde inte söka patienter (HTTP ${res.status})`);
+  }
+  return res.json();
+}
+
+export async function searchPractitioners(name: string): Promise<PractitionerSummary[]> {
+  const params = new URLSearchParams({ name: name.trim() });
+  const res = await apiFetch(`/api/search/practitioners?${params.toString()}`);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.message || `Kunde inte söka läkare (HTTP ${res.status})`);
+  }
+  return res.json();
+}
+
+export async function getPractitionerPatients(
+  practitionerFhirId: string,
+): Promise<PatientSummary[]> {
+  const res = await apiFetch(
+    `/api/search/practitioners/${encodeURIComponent(practitionerFhirId)}/patients`,
+  );
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.message || `Kunde inte hämta läkarens patienter (HTTP ${res.status})`);
+  }
+  return res.json();
+}
+
+export async function getPractitionerEncounters(
+  practitionerFhirId: string,
+  date?: string,
+): Promise<SearchEncounterSummary[]> {
+  const query = date && date.trim() ? `?date=${encodeURIComponent(date.trim())}` : '';
+  const res = await apiFetch(
+    `/api/search/practitioners/${encodeURIComponent(practitionerFhirId)}/encounters${query}`,
+  );
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.message || `Kunde inte hämta vårdbesök (HTTP ${res.status})`);
+  }
+  return res.json();
+}

@@ -81,6 +81,12 @@ services:
       image-db:
         condition: service_healthy
 
+  search-service:
+    build: ./services/search
+    container_name: journal-search-service
+    ports:
+      - "8085:8085"
+
   frontend:
     build: ./frontend
     container_name: journal-frontend
@@ -91,3 +97,4 @@ services:
       - clinical-service
       - message-service
       - image-service
+      - search-service

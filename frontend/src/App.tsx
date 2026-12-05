@@ -26,6 +26,7 @@ import {
   type ImageMetadata,
 } from './api'
 import { PatientImagesSection } from './PatientImagesSection'
+import { SearchSection } from './SearchSection'
 import './App.css'
 
 // =========================================================
@@ -694,7 +695,7 @@ export default function App() {
   const [journalTab, setJournalTab] = useState<JournalTab>('conditions')
 
   // Doctor Patient Lookup state (for Doctors and Staff)
-  const [doctorView, setDoctorView] = useState<'patients' | 'messages'>('patients')
+  const [doctorView, setDoctorView] = useState<'patients' | 'search' | 'messages'>('patients')
   const [doctorPatientId, setDoctorPatientId] = useState('')
   const [doctorSelectedPatient, setDoctorSelectedPatient] = useState<PatientDetails | null>(null)
   const [doctorJournal, setDoctorJournal] = useState<PatientJournal | null>(null)
@@ -835,15 +836,16 @@ export default function App() {
     }
   }
 
-  // 3. Doctor searches and opens a patient's demographics AND journal
-  const handleDoctorLookup = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!doctorPatientId.trim()) return
+  // 3. Doctor opens a patient's demographics, journal & images by ID or personnummer
+  const openDoctorPatient = async (rawIdentifier: string) => {
+    if (!rawIdentifier.trim()) return
 
+    setDoctorView('patients')
+    setDoctorPatientId(rawIdentifier.trim())
     setLoadingDoctorJournal(true)
     setError(null)
     try {
-      let resolvedFhirId = doctorPatientId.trim()
+      let resolvedFhirId = rawIdentifier.trim()
       // If it looks like a personnummer or custom ID, lookup fhirId first
       if (!resolvedFhirId.includes('-') || resolvedFhirId.length < 20) {
         const idResult = await lookupIdentity(resolvedFhirId)
@@ -868,6 +870,11 @@ export default function App() {
     } finally {
       setLoadingDoctorJournal(false)
     }
+  }
+
+  const handleDoctorLookup = async (e: React.FormEvent) => {
+    e.preventDefault()
+    await openDoctorPatient(doctorPatientId)
   }
 
   // 4. Clinical writes (Doctor / Staff)
@@ -1054,7 +1061,13 @@ export default function App() {
                 className={`journal-tab-btn ${doctorView === 'patients' ? 'active' : ''}`}
                 onClick={() => setDoctorView('patients')}
               >
-                👥 Patientöversikt & Journal
+                👥 Patientöversikt &amp; Journal
+              </button>
+              <button
+                className={`journal-tab-btn ${doctorView === 'search' ? 'active' : ''}`}
+                onClick={() => setDoctorView('search')}
+              >
+                🔍 Sök
               </button>
               <button
                 className={`journal-tab-btn ${doctorView === 'messages' ? 'active' : ''}`}
@@ -1066,6 +1079,8 @@ export default function App() {
 
             {doctorView === 'messages' ? (
               <MessagesSection currentUser={user} />
+            ) : doctorView === 'search' ? (
+              <SearchSection currentUser={user} onOpenPatient={openDoctorPatient} />
             ) : (
               <div>
                 <div className="profile-card">
