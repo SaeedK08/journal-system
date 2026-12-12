@@ -5,7 +5,7 @@ name: CI/CD Pipeline
       - master
   workflow_dispatch:
 jobs:
-  test:
+  test-java:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -20,10 +20,72 @@ jobs:
       - name: Run search-service tests
         working-directory: ./services/search
         run: ./mvnw test
+      - name: Run user-service tests
+        working-directory: ./services/user
+        run: ./mvnw test
+      - name: Run message-service tests
+        working-directory: ./services/message
+        run: ./mvnw test
+      - name: Run clinical-service tests
+        working-directory: ./services/clinical
+        run: ./mvnw test
 
-  docker:
-    needs: test
+  test-node:
     runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run image-service tests
+        working-directory: ./services/image
+        run: npm ci && npm test
+      - name: Run frontend tests
+        working-directory: ./frontend
+        run: npm ci && npm run build
+
+
+  deploy:
+    needs: [test-java, test-node]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: user-service
+            context: ./services/user
+            user_secret: USER_DOCKER_USERNAME
+            pass_secret: USER_DOCKER_PASSWORD
+            tag_secret: USER_DOCKER_TAG
+          - service: clinical-service
+            context: ./services/clinical
+            user_secret: CLINICAL_DOCKER_USERNAME
+            pass_secret: CLINICAL_DOCKER_PASSWORD
+            tag_secret: CLINICAL_DOCKER_TAG
+          - service: message-service
+            context: ./services/message
+            user_secret: MESSAGE_DOCKER_USERNAME
+            pass_secret: MESSAGE_DOCKER_PASSWORD
+            tag_secret: MESSAGE_DOCKER_TAG
+          - service: image-service
+            context: ./services/image
+            user_secret: IMAGE_DOCKER_USERNAME
+            pass_secret: IMAGE_DOCKER_PASSWORD
+            tag_secret: IMAGE_DOCKER_TAG
+          - service: search-service
+            context: ./services/search
+            user_secret: SEARCH_DOCKER_USERNAME
+            pass_secret: SEARCH_DOCKER_PASSWORD
+            tag_secret: SEARCH_DOCKER_TAG
+          - service: frontend
+            context: ./frontend
+            user_secret: FRONTEND_DOCKER_USERNAME
+            pass_secret: FRONTEND_DOCKER_PASSWORD
+            tag_secret: FRONTEND_DOCKER_TAG
+
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,11 +93,11 @@ jobs:
         uses: docker/login-action@v3
         with:
           registry: registry.cloud.cbh.kth.se
-          username: ${{ secrets.KTHCLOUD_REGISTRY_USERNAME }}
-          password: ${{ secrets.KTHCLOUD_REGISTRY_PASSWORD }}
+          username: ${{ secrets[matrix.user_secret] }}
+          password: ${{ secrets[matrix.pass_secret] }}
       - name: Build and push
         uses: docker/build-push-action@v5
         with:
-          context: ./services/search
+          context: ${{ matrix.context }}
           push: true
-          tags: ${{ secrets.SEARCH_DOCKER_TAG }}
+          tags: ${{ secrets[matrix.tag_secret] }}
