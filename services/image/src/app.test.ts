@@ -1,6 +1,7 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from './app.js';
+import type { TokenVerifier } from './middleware/auth.js';
 import { MAX_FILE_SIZE_BYTES } from './service.js';
 import type {
   ImageFileRecord,
@@ -64,33 +65,63 @@ class InMemoryImageRepository implements ImageRepository {
   }
 }
 
-const DOCTOR_HEADERS = {
-  'X-User-Id': '11111111-1111-1111-1111-111111111111',
-  'X-User-Role': 'DOCTOR',
-  'X-User-FhirId': 'practitioner-1',
-  'X-User-Name': 'Dr. Gregory House',
+const TEST_TOKENS: Record<string, Record<string, unknown>> = {
+  'doctor-token': {
+    sub: '11111111-1111-1111-1111-111111111111',
+    realm_access: { roles: ['default-roles-journal', 'DOCTOR'] },
+    fhirId: 'practitioner-1',
+    name: 'Dr. Gregory House',
+  },
+  'staff-token': {
+    sub: '22222222-2222-2222-2222-222222222222',
+    realm_access: { roles: ['offline_access', 'STAFF'] },
+    fhirId: 'practitioner-2',
+    name: 'Nurse Joy',
+  },
+  'patient-a-token': {
+    sub: '33333333-3333-3333-3333-333333333333',
+    realm_access: { roles: ['PATIENT'] },
+    fhirId: 'patient-a',
+    name: 'Alice Patient',
+  },
+  'patient-b-token': {
+    sub: '44444444-4444-4444-4444-444444444444',
+    realm_access: { roles: ['PATIENT'] },
+    fhirId: 'patient-b',
+    name: 'Bob Patient',
+  },
+  'blank-name-token': {
+    sub: '11111111-1111-1111-1111-111111111111',
+    realm_access: { roles: ['DOCTOR'] },
+    fhirId: 'practitioner-1',
+    name: '   ',
+  },
+  'bad-uuid-token': {
+    sub: 'not-a-uuid',
+    realm_access: { roles: ['DOCTOR'] },
+    fhirId: 'practitioner-1',
+    name: 'Dr. Gregory House',
+  },
+  'bad-role-token': {
+    sub: '11111111-1111-1111-1111-111111111111',
+    realm_access: { roles: ['ADMIN'] },
+    fhirId: 'practitioner-1',
+    name: 'Dr. Gregory House',
+  },
 };
 
-const STAFF_HEADERS = {
-  'X-User-Id': '22222222-2222-2222-2222-222222222222',
-  'X-User-Role': 'STAFF',
-  'X-User-FhirId': 'practitioner-2',
-  'X-User-Name': 'Nurse Joy',
+const mockVerifier: TokenVerifier = async (token: string) => {
+  const claims = TEST_TOKENS[token];
+  if (!claims) {
+    throw new Error('Invalid token');
+  }
+  return claims;
 };
 
-const PATIENT_A_HEADERS = {
-  'X-User-Id': '33333333-3333-3333-3333-333333333333',
-  'X-User-Role': 'PATIENT',
-  'X-User-FhirId': 'patient-a',
-  'X-User-Name': 'Alice Patient',
-};
-
-const PATIENT_B_HEADERS = {
-  'X-User-Id': '44444444-4444-4444-4444-444444444444',
-  'X-User-Role': 'PATIENT',
-  'X-User-FhirId': 'patient-b',
-  'X-User-Name': 'Bob Patient',
-};
+const DOCTOR_HEADERS = { Authorization: 'Bearer doctor-token' };
+const STAFF_HEADERS = { Authorization: 'Bearer staff-token' };
+const PATIENT_A_HEADERS = { Authorization: 'Bearer patient-a-token' };
+const PATIENT_B_HEADERS = { Authorization: 'Bearer patient-b-token' };
 
 const SAMPLE_PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -114,7 +145,7 @@ describe('image-service API', () => {
 
   beforeEach(() => {
     repo = new InMemoryImageRepository();
-    app = createApp(repo);
+    app = createApp(repo, mockVerifier);
   });
 
   describe('Health & Auth', () => {
@@ -124,28 +155,35 @@ describe('image-service API', () => {
       assert.equal(await res.text(), 'pong');
     });
 
-    it('returns 401 when auth headers are missing', async () => {
+    it('returns 401 when Authorization header is missing', async () => {
       const res = await app.request('/api/images/patients/patient-a');
       assert.equal(res.status, 401);
     });
 
-    it('returns 401 when X-User-Name is blank', async () => {
+    it('returns 401 when Bearer token is invalid', async () => {
       const res = await app.request('/api/images/patients/patient-a', {
-        headers: { ...DOCTOR_HEADERS, 'X-User-Name': '   ' },
+        headers: { Authorization: 'Bearer forged-token' },
       });
       assert.equal(res.status, 401);
     });
 
-    it('returns 401 when X-User-Id is not a valid UUID', async () => {
+    it('returns 401 when token name claim is blank', async () => {
       const res = await app.request('/api/images/patients/patient-a', {
-        headers: { ...DOCTOR_HEADERS, 'X-User-Id': 'not-a-uuid' },
+        headers: { Authorization: 'Bearer blank-name-token' },
       });
       assert.equal(res.status, 401);
     });
 
-    it('returns 401 when X-User-Role is invalid', async () => {
+    it('returns 401 when token sub is not a valid UUID', async () => {
       const res = await app.request('/api/images/patients/patient-a', {
-        headers: { ...DOCTOR_HEADERS, 'X-User-Role': 'ADMIN' },
+        headers: { Authorization: 'Bearer bad-uuid-token' },
+      });
+      assert.equal(res.status, 401);
+    });
+
+    it('returns 401 when token has no valid application role', async () => {
+      const res = await app.request('/api/images/patients/patient-a', {
+        headers: { Authorization: 'Bearer bad-role-token' },
       });
       assert.equal(res.status, 401);
     });
@@ -164,8 +202,8 @@ describe('image-service API', () => {
       const body = (await res.json()) as ImageMetadata;
       assert.ok(body.id);
       assert.equal(body.patientFhirId, 'patient-a');
-      assert.equal(body.uploadedByUserId, DOCTOR_HEADERS['X-User-Id']);
-      assert.equal(body.uploadedByName, DOCTOR_HEADERS['X-User-Name']);
+      assert.equal(body.uploadedByUserId, '11111111-1111-1111-1111-111111111111');
+      assert.equal(body.uploadedByName, 'Dr. Gregory House');
       assert.equal(body.fileName, 'knee-xray.png');
       assert.equal(body.mimeType, 'image/png');
       assert.equal(body.sizeBytes, SAMPLE_PNG_BYTES.length);

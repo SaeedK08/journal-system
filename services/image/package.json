@@ -12,6 +12,7 @@
   "dependencies": {
     "@hono/node-server": "^1.19.0",
     "hono": "^4.11.0",
+    "jose": "^6.3.1",
     "mysql2": "^3.16.0"
   },
   "devDependencies": {

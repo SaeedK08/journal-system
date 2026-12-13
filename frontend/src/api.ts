@@ -1,3 +1,5 @@
+import { keycloak } from './keycloak';
+
 export interface User {
   id: string;
   firstName: string;
@@ -11,20 +13,6 @@ export interface ClinicalIdentity {
   firstName: string;
   lastName: string;
   role: string;
-}
-
-export interface SignupRequest {
-  fhirId: string;
-  firstName: string;
-  lastName: string;
-  role: string;
-  email: string;
-  password: string;
-}
-
-export interface LoginRequest {
-  email: string;
-  password: string;
 }
 
 export interface PatientDetails {
@@ -93,32 +81,18 @@ export interface PatientJournal {
   observations: Observation[];
 }
 
-export function getStoredUser(): User | null {
-  const data = localStorage.getItem('currentUser');
-  return data ? JSON.parse(data) : null;
-}
-
-export function setStoredUser(user: User | null) {
-  if (user) {
-    localStorage.setItem('currentUser', JSON.stringify(user));
-  } else {
-    localStorage.removeItem('currentUser');
-  }
-}
-
 export async function apiFetch(url: string, options: RequestInit = {}) {
   const headers = new Headers(options.headers || {});
-  const user = getStoredUser();
 
-  if (user) {
-    headers.set('X-User-Id', user.id);
-    headers.set('X-User-Role', user.role);
-    if (user.fhirId) {
-      headers.set('X-User-FhirId', user.fhirId);
+  if (keycloak.authenticated) {
+    try {
+      await keycloak.updateToken(30);
+    } catch {
+      keycloak.login();
+      throw new Error('Sessionen har gått ut. Omdirigerar till inloggning...');
     }
-    const fullName = `${user.firstName || ''} ${user.lastName || ''}`.trim();
-    if (fullName) {
-      headers.set('X-User-Name', fullName);
+    if (keycloak.token) {
+      headers.set('Authorization', `Bearer ${keycloak.token}`);
     }
   }
 
@@ -129,35 +103,20 @@ export async function apiFetch(url: string, options: RequestInit = {}) {
   return fetch(url, { ...options, headers });
 }
 
+export async function syncCurrentUser(): Promise<User> {
+  const res = await apiFetch('/api/users/sync', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || `Kunde inte synkronisera användare (HTTP ${res.status})`);
+  }
+  return data;
+}
+
 export async function lookupIdentity(identifier: string): Promise<ClinicalIdentity> {
   const res = await apiFetch(`/api/clinical/lookup?identifier=${encodeURIComponent(identifier)}`);
   const data = await res.json();
   if (!res.ok) {
     throw new Error(data.message || 'Identity lookup failed');
-  }
-  return data;
-}
-
-export async function signup(req: SignupRequest): Promise<User> {
-  const res = await apiFetch('/api/auth/signup', {
-    method: 'POST',
-    body: JSON.stringify(req),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.message || 'Signup failed');
-  }
-  return data;
-}
-
-export async function login(req: LoginRequest): Promise<User> {
-  const res = await apiFetch('/api/auth/login', {
-    method: 'POST',
-    body: JSON.stringify(req),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.message || 'Login failed');
   }
   return data;
 }

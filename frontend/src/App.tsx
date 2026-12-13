@@ -1,10 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import {
-  getStoredUser,
-  setStoredUser,
+  syncCurrentUser,
   lookupIdentity,
-  signup,
-  login,
   getPatientDetails,
   getPatientJournal,
   createCondition,
@@ -18,13 +15,13 @@ import {
   listPatientImages,
   clearImageBlobCache,
   type User,
-  type ClinicalIdentity,
   type PatientDetails,
   type PatientJournal,
   type MessageResponse,
   type Recipient,
   type ImageMetadata,
 } from './api'
+import { initKeycloak, keycloak } from './keycloak'
 import { PatientImagesSection } from './PatientImagesSection'
 import { SearchSection } from './SearchSection'
 import './App.css'
@@ -674,17 +671,10 @@ function MessagesSection({ currentUser }: { currentUser: User }) {
 // =========================================================
 
 export default function App() {
-  const [user, setUser] = useState<User | null>(() => getStoredUser())
-  const [isLogin, setIsLogin] = useState<boolean>(() => window.location.pathname !== '/signup')
+  const [user, setUser] = useState<User | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [authError, setAuthError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [successMessage, setSuccessMessage] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
-
-  // Auth / Signup state
-  const [identifier, setIdentifier] = useState('')
-  const [identity, setIdentity] = useState<ClinicalIdentity | null>(null)
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
 
   // Patient Dashboard / Journal state
   const [view, setView] = useState<'dashboard' | 'journal' | 'messages'>('dashboard')
@@ -711,6 +701,34 @@ export default function App() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [actionSuccess, setActionSuccess] = useState<string | null>(null)
 
+  // 0. Initialize Keycloak OIDC login and sync authenticated user to user-service
+  useEffect(() => {
+    let cancelled = false
+
+    initKeycloak()
+      .then(async (authenticated) => {
+        if (!authenticated || cancelled) return
+        const syncedUser = await syncCurrentUser()
+        if (!cancelled) {
+          setUser(syncedUser)
+        }
+      })
+      .catch((err: any) => {
+        if (!cancelled) {
+          setAuthError(err?.message || 'Kunde inte autentisera via Keycloak')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setAuthLoading(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   // 1. Fetch Patient Demographics on mount for logged-in Patient
   useEffect(() => {
     if (user && user.role === 'PATIENT' && user.fhirId) {
@@ -720,89 +738,8 @@ export default function App() {
     }
   }, [user])
 
-  // Sync state with browser navigation
-  useEffect(() => {
-    const handlePopState = () => {
-      setIsLogin(window.location.pathname !== '/signup')
-      setError(null)
-      setSuccessMessage(null)
-    }
-    window.addEventListener('popstate', handlePopState)
-    return () => window.removeEventListener('popstate', handlePopState)
-  }, [])
-
-  const switchTab = (toLogin: boolean) => {
-    setIsLogin(toLogin)
-    setError(null)
-    setSuccessMessage(null)
-    setIdentity(null)
-    setIdentifier('')
-    setEmail('')
-    setPassword('')
-    window.history.pushState(null, '', toLogin ? '/login' : '/signup')
-  }
-
-  // --- Auth Handlers ---
-  const handleVerify = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError(null)
-    setSuccessMessage(null)
-    if (!identifier.trim()) {
-      setError('Ange personnummer eller personal-ID.')
-      return
-    }
-
-    setLoading(true)
-    try {
-      const result = await lookupIdentity(identifier.trim())
-      setIdentity(result)
-    } catch (err: any) {
-      setError(err.message || 'Kunde inte hitta identitet i HAPI')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleSubmitCredentials = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError(null)
-    setSuccessMessage(null)
-
-    setLoading(true)
-    try {
-      if (isLogin) {
-        const loggedInUser = await login({ email: email.trim(), password })
-        setStoredUser(loggedInUser)
-        setUser(loggedInUser)
-        setPassword('')
-        window.history.pushState(null, '', '/')
-      } else {
-        if (!identity) return
-        await signup({
-          fhirId: identity.fhirId,
-          firstName: identity.firstName,
-          lastName: identity.lastName,
-          role: identity.role,
-          email: email.trim(),
-          password,
-        })
-        setIsLogin(true)
-        setPassword('')
-        setIdentity(null)
-        setIdentifier('')
-        setSuccessMessage('Konto skapat! Vänligen logga in med dina uppgifter.')
-        window.history.pushState(null, '', '/login')
-      }
-    } catch (err: any) {
-      setError(err.message || 'Inloggning/registrering misslyckades')
-    } finally {
-      setLoading(false)
-    }
-  }
-
   const handleLogout = () => {
     clearImageBlobCache()
-    setStoredUser(null)
     setUser(null)
     setPatientDetails(null)
     setJournal(null)
@@ -811,7 +748,7 @@ export default function App() {
     setDoctorJournal(null)
     setDoctorImages([])
     setView('dashboard')
-    switchTab(true)
+    keycloak.logout({ redirectUri: window.location.origin })
   }
 
   // 2. Lazy Load Patient Journal on demand
@@ -1261,136 +1198,36 @@ export default function App() {
   }
 
   // =========================================================
-  // VIEW: UNAUTHENTICATED (LOGIN / SIGNUP)
+  // VIEW: KEYCLOAK AUTH LOADING / ERROR
   // =========================================================
   return (
     <div className="auth-card">
       <div className="auth-header">
-        <h1>Journalsystem</h1>
-        <p>{isLogin ? 'Logga in för att komma åt din vårdjournal' : 'Registrera ditt konto för att komma igång'}</p>
+        <h1>🏥 Journalsystem</h1>
+        <p>{authLoading ? 'Autentiserar via Keycloak...' : 'Inloggning krävs'}</p>
       </div>
 
-      <div className="auth-tabs">
-        <button
-          type="button"
-          className={`auth-tab ${isLogin ? 'active' : ''}`}
-          onClick={() => switchTab(true)}
-        >
-          Logga in
-        </button>
-        <button
-          type="button"
-          className={`auth-tab ${!isLogin ? 'active' : ''}`}
-          onClick={() => switchTab(false)}
-        >
-          Skapa konto
-        </button>
-      </div>
-
-      {error && <div className="error-banner">{error}</div>}
-      {successMessage && <div className="success-banner">{successMessage}</div>}
-
-      {isLogin ? (
-        <form onSubmit={handleSubmitCredentials}>
-          <div className="form-group">
-            <label htmlFor="email">E-postadress</label>
-            <input
-              id="email"
-              type="email"
-              className="form-control"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="namn@exempel.se"
-            />
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="password">Lösenord</label>
-            <input
-              id="password"
-              type="password"
-              className="form-control"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-            />
-          </div>
-
-          <button type="submit" className="btn-primary" disabled={loading}>
-            {loading ? 'Loggar in...' : 'Logga in'}
-          </button>
-        </form>
-      ) : (
+      {authError && (
         <>
-          {!identity ? (
-            <form onSubmit={handleVerify}>
-              <div className="form-group">
-                <label htmlFor="identifier">Personnummer eller HSA/Personal-ID</label>
-                <input
-                  id="identifier"
-                  className="form-control"
-                  required
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="t.ex. 19710930-7905 eller 9999997395"
-                />
-                <p className="field-hint">
-                  Ange svenskt personnummer (ÅÅÅÅMMDD-XXXX) eller läkar-ID (NPI).
-                </p>
-              </div>
-
-              <button type="submit" className="btn-primary" disabled={loading}>
-                {loading ? 'Söker i HAPI...' : 'Verifiera identitet'}
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleSubmitCredentials}>
-              <div className="verified-box">
-                <div className="verified-header">
-                  <span className="verified-check">✓</span>
-                  Bekräftad Identitet
-                </div>
-                <div className="verified-details">
-                  <div><strong>Namn:</strong> {identity.firstName} {identity.lastName}</div>
-                  <div><strong>Roll:</strong> <span className="role-tag">{identity.role}</span></div>
-                </div>
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="signup-email">Välj e-postadress</label>
-                <input
-                  id="signup-email"
-                  type="email"
-                  className="form-control"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="namn@exempel.se"
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="signup-password">Välj lösenord</label>
-                <input
-                  id="signup-password"
-                  type="password"
-                  className="form-control"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minst 6 tecken"
-                />
-              </div>
-
-              <button type="submit" className="btn-primary" disabled={loading}>
-                {loading ? 'Skapar konto...' : 'Slutför registrering'}
-              </button>
-            </form>
-          )}
+          <div className="error-banner">{authError}</div>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => keycloak.logout({ redirectUri: window.location.origin })}
+          >
+            Logga ut och försök igen
+          </button>
         </>
+      )}
+
+      {!authLoading && !authError && (
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => keycloak.login()}
+        >
+          Logga in med Keycloak
+        </button>
       )}
     </div>
   )

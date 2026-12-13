@@ -4,6 +4,7 @@ import com.saeed.message.client.dto.UserDto;
 import com.saeed.message.common.security.CurrentUser;
 import com.saeed.message.message.dto.Recipient;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -26,10 +27,7 @@ public class UserClient {
         try {
             UserDto user = restClient.get()
                     .uri("/api/users/{id}", userId)
-                    .header("X-User-Id", currentUser.id().toString())
-                    .header("X-User-Role", currentUser.role().name())
-                    .header("X-User-FhirId", currentUser.fhirId())
-                    .header("X-User-Name", currentUser.fullName())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + currentUser.token())
                     .retrieve()
                     .body(UserDto.class);
             return Optional.ofNullable(user);
@@ -41,10 +39,7 @@ public class UserClient {
     public List<Recipient> getRecipients(CurrentUser currentUser) {
         Recipient[] recipients = restClient.get()
                 .uri("/api/users/recipients")
-                .header("X-User-Id", currentUser.id().toString())
-                .header("X-User-Role", currentUser.role().name())
-                .header("X-User-FhirId", currentUser.fhirId())
-                .header("X-User-Name", currentUser.fullName())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + currentUser.token())
                 .retrieve()
                 .body(Recipient[].class);
         return recipients != null ? List.of(recipients) : List.of();

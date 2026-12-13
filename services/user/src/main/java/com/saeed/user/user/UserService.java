@@ -6,6 +6,7 @@ import com.saeed.user.common.exception.ForbiddenException;
 import com.saeed.user.common.security.CurrentUser;
 import com.saeed.user.common.security.Role;
 import com.saeed.user.user.dto.RecipientResponse;
+import com.saeed.user.user.dto.SyncedUserResponse;
 import com.saeed.user.user.dto.UserResponse;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.stereotype.Service;
@@ -15,10 +16,42 @@ import java.util.UUID;
 
 @Service
 public class UserService {
+    private static final String KEYCLOAK_MANAGED_PASSWORD = "KEYCLOAK_MANAGED";
+
     private final UserRepository userRepository;
 
     public UserService(UserRepository userRepository) {
         this.userRepository = userRepository;
+    }
+
+    public SyncedUserResponse syncUser(CurrentUser currentUser) {
+        User user = userRepository.findById(currentUser.id())
+                .map(existing -> {
+                    existing.setFirstName(currentUser.firstName());
+                    existing.setLastName(currentUser.lastName());
+                    existing.setEmail(currentUser.email());
+                    existing.setRole(currentUser.role());
+                    existing.setFhirId(currentUser.fhirId());
+                    return existing;
+                })
+                .orElseGet(() -> new User(
+                        currentUser.id(),
+                        currentUser.firstName(),
+                        currentUser.lastName(),
+                        currentUser.role(),
+                        currentUser.email(),
+                        KEYCLOAK_MANAGED_PASSWORD,
+                        currentUser.fhirId()
+                ));
+
+        User saved = userRepository.save(user);
+        return new SyncedUserResponse(
+                saved.getId(),
+                saved.getFirstName(),
+                saved.getLastName(),
+                saved.getRole(),
+                saved.getFhirId()
+        );
     }
 
     public UserResponse getUserById(UUID id) {

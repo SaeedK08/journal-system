@@ -2,7 +2,6 @@ package com.saeed.user.auth;
 
 import com.saeed.user.common.security.Role;
 import jakarta.persistence.*;
-import org.hibernate.annotations.UuidGenerator;
 
 import java.util.UUID;
 
@@ -10,8 +9,6 @@ import java.util.UUID;
 @Table(name = "users")
 public class User {
     @Id
-    @GeneratedValue
-    @UuidGenerator
     private UUID id;
 
     @Column(nullable = false, length = 60)
@@ -34,6 +31,16 @@ public class User {
     private String fhirId;
 
     protected User() {}
+
+    public User(UUID id, String firstName, String lastName, Role role, String email, String passwordHash, String fhirId) {
+        this.id = id;
+        this.firstName = firstName;
+        this.lastName = lastName;
+        this.role = role;
+        this.email = email;
+        this.passwordHash = passwordHash;
+        this.fhirId = fhirId;
+    }
 
     public User(String firstName, String lastName, Role role, String email, String passwordHash, String fhirId) {
         this.firstName = firstName;

@@ -7,6 +7,8 @@ import com.saeed.message.message.dto.ReplyRequest;
 import com.saeed.message.message.dto.SendMessageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -24,8 +26,9 @@ public class MessageController {
     @PostMapping
     public ResponseEntity<MessageResponse> sendMessage(
             @RequestBody SendMessageRequest request,
-            @RequestAttribute("currentUser") CurrentUser currentUser
+            @AuthenticationPrincipal Jwt jwt
     ) {
+        CurrentUser currentUser = CurrentUser.fromJwt(jwt);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(messageService.sendMessage(currentUser, request));
     }
@@ -34,38 +37,43 @@ public class MessageController {
     public ResponseEntity<MessageResponse> reply(
             @PathVariable UUID messageId,
             @RequestBody ReplyRequest request,
-            @RequestAttribute("currentUser") CurrentUser currentUser
+            @AuthenticationPrincipal Jwt jwt
     ) {
+        CurrentUser currentUser = CurrentUser.fromJwt(jwt);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(messageService.reply(currentUser, messageId, request));
     }
 
     @GetMapping("/inbox")
     public ResponseEntity<List<MessageResponse>> getInbox(
-            @RequestAttribute("currentUser") CurrentUser currentUser
+            @AuthenticationPrincipal Jwt jwt
     ) {
+        CurrentUser currentUser = CurrentUser.fromJwt(jwt);
         return ResponseEntity.ok(messageService.getInbox(currentUser.id()));
     }
 
     @GetMapping("/sent")
     public ResponseEntity<List<MessageResponse>> getSent(
-            @RequestAttribute("currentUser") CurrentUser currentUser
+            @AuthenticationPrincipal Jwt jwt
     ) {
+        CurrentUser currentUser = CurrentUser.fromJwt(jwt);
         return ResponseEntity.ok(messageService.getSent(currentUser.id()));
     }
 
     @GetMapping("/conversations/{conversationId}")
     public ResponseEntity<List<MessageResponse>> getConversation(
             @PathVariable UUID conversationId,
-            @RequestAttribute("currentUser") CurrentUser currentUser
+            @AuthenticationPrincipal Jwt jwt
     ) {
+        CurrentUser currentUser = CurrentUser.fromJwt(jwt);
         return ResponseEntity.ok(messageService.getConversation(conversationId, currentUser));
     }
 
     @GetMapping("/recipients")
     public ResponseEntity<List<Recipient>> getRecipients(
-            @RequestAttribute("currentUser") CurrentUser currentUser
+            @AuthenticationPrincipal Jwt jwt
     ) {
+        CurrentUser currentUser = CurrentUser.fromJwt(jwt);
         return ResponseEntity.ok(messageService.getRecipients(currentUser));
     }
 }

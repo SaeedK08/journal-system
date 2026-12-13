@@ -1,12 +1,13 @@
-package com.saeed.user.auth.dto;
+package com.saeed.user.user.dto;
 
 import com.saeed.user.common.security.Role;
 
-public record SignupRequest(
+import java.util.UUID;
+
+public record SyncedUserResponse(
+        UUID id,
         String firstName,
         String lastName,
         Role role,
-        String email,
-        String password,
         String fhirId
-) { }
+) {}

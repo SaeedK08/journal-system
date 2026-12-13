@@ -6,6 +6,7 @@ import com.saeed.user.common.exception.ForbiddenException;
 import com.saeed.user.common.security.CurrentUser;
 import com.saeed.user.common.security.Role;
 import com.saeed.user.user.dto.RecipientResponse;
+import com.saeed.user.user.dto.SyncedUserResponse;
 import com.saeed.user.user.dto.UserResponse;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
@@ -85,5 +86,36 @@ class UserServiceTest {
         assertNotNull(recipients);
         assertEquals(1, recipients.size());
         assertEquals("Viktor", recipients.getFirst().firstName());
+    }
+
+    @Test
+    void syncUser_whenUserDoesNotExist_shouldCreateWithKeycloakId() {
+        CurrentUser currentUser = new CurrentUser(doctorId, Role.DOCTOR, "doc-fhir-1", "Viktor", "Bergman", "viktor@kth.se");
+        when(userRepository.findById(doctorId)).thenReturn(Optional.empty());
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SyncedUserResponse synced = userService.syncUser(currentUser);
+
+        assertEquals(doctorId, synced.id());
+        assertEquals("Viktor", synced.firstName());
+        assertEquals("Bergman", synced.lastName());
+        assertEquals(Role.DOCTOR, synced.role());
+        assertEquals("doc-fhir-1", synced.fhirId());
+        verify(userRepository).save(any(User.class));
+    }
+
+    @Test
+    void syncUser_whenUserAlreadyExists_shouldUpdateProfileFields() {
+        CurrentUser updatedClaims = new CurrentUser(doctorId, Role.DOCTOR, "doc-fhir-2", "Viktor", "Lind", "viktor.lind@kth.se");
+        when(userRepository.findById(doctorId)).thenReturn(Optional.of(doctorUser));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SyncedUserResponse synced = userService.syncUser(updatedClaims);
+
+        assertEquals(doctorId, synced.id());
+        assertEquals("Lind", synced.lastName());
+        assertEquals("doc-fhir-2", synced.fhirId());
+        assertEquals("viktor.lind@kth.se", doctorUser.getEmail());
+        verify(userRepository).save(doctorUser);
     }
 }
