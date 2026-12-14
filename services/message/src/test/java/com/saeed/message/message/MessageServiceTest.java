@@ -1,7 +1,5 @@
 package com.saeed.message.message;
 
-import com.saeed.message.client.UserClient;
-import com.saeed.message.client.dto.UserDto;
 import com.saeed.message.common.exception.ForbiddenException;
 import com.saeed.message.common.security.CurrentUser;
 import com.saeed.message.common.security.Role;
@@ -9,6 +7,8 @@ import com.saeed.message.message.dto.MessageResponse;
 import com.saeed.message.message.dto.Recipient;
 import com.saeed.message.message.dto.ReplyRequest;
 import com.saeed.message.message.dto.SendMessageRequest;
+import com.saeed.message.message.user.MessageUser;
+import com.saeed.message.message.user.MessageUserRepository;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,7 +32,7 @@ class MessageServiceTest {
     private MessageRepository messageRepository;
 
     @Mock
-    private UserClient userClient;
+    private MessageUserRepository messageUserRepository;
 
     @InjectMocks
     private MessageService messageService;
@@ -43,8 +43,8 @@ class MessageServiceTest {
     private CurrentUser patientUser;
     private CurrentUser doctorCurrentUser;
     private CurrentUser staffCurrentUser;
-    private UserDto doctorDto;
-    private UserDto staffDto;
+    private MessageUser doctorUser;
+    private MessageUser staffUser;
 
     @BeforeEach
     void setUp() {
@@ -56,8 +56,8 @@ class MessageServiceTest {
         doctorCurrentUser = new CurrentUser(doctorId, Role.DOCTOR, "doc-fhir-1", "Viktor Bergman");
         staffCurrentUser = new CurrentUser(staffId, Role.STAFF, "staff-fhir-1", "Anna Sköterska");
 
-        doctorDto = new UserDto(doctorId, "Viktor", "Bergman", Role.DOCTOR);
-        staffDto = new UserDto(staffId, "Anna", "Sköterska", Role.STAFF);
+        doctorUser = new MessageUser(doctorId, "Viktor", "Bergman", Role.DOCTOR);
+        staffUser = new MessageUser(staffId, "Anna", "Sköterska", Role.STAFF);
     }
 
     // =========================================================================
@@ -111,7 +111,7 @@ class MessageServiceTest {
         String exact150Subject = "A".repeat(150);
         SendMessageRequest request = new SendMessageRequest(doctorId, exact150Subject, "Content");
 
-        when(userClient.getUserById(doctorId, patientUser)).thenReturn(Optional.of(doctorDto));
+        when(messageUserRepository.findById(doctorId)).thenReturn(Optional.of(doctorUser));
         when(messageRepository.save(any(Message.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         MessageResponse response = messageService.sendMessage(patientUser, request);
@@ -172,7 +172,7 @@ class MessageServiceTest {
     void sendMessage_whenRecipientNotFound_shouldThrowEntityNotFoundException() {
         UUID unknownId = UUID.randomUUID();
         SendMessageRequest request = new SendMessageRequest(unknownId, "Fråga", "Hjälp");
-        when(userClient.getUserById(unknownId, patientUser)).thenReturn(Optional.empty());
+        when(messageUserRepository.findById(unknownId)).thenReturn(Optional.empty());
 
         EntityNotFoundException ex = assertThrows(EntityNotFoundException.class, () ->
                 messageService.sendMessage(patientUser, request));
@@ -184,10 +184,10 @@ class MessageServiceTest {
     @Test
     void sendMessage_whenRecipientIsAnotherPatient_shouldThrowForbiddenException() {
         UUID otherPatientId = UUID.randomUUID();
-        UserDto otherPatient = new UserDto(otherPatientId, "Nils", "Scott", Role.PATIENT);
+        MessageUser otherPatient = new MessageUser(otherPatientId, "Nils", "Scott", Role.PATIENT);
 
         SendMessageRequest request = new SendMessageRequest(otherPatientId, "Hej", "Text");
-        when(userClient.getUserById(otherPatientId, patientUser)).thenReturn(Optional.of(otherPatient));
+        when(messageUserRepository.findById(otherPatientId)).thenReturn(Optional.of(otherPatient));
 
         ForbiddenException ex = assertThrows(ForbiddenException.class, () ->
                 messageService.sendMessage(patientUser, request));
@@ -200,7 +200,7 @@ class MessageServiceTest {
     void sendMessage_whenRecipientIsStaff_shouldSucceed() {
         SendMessageRequest request = new SendMessageRequest(staffId, "Fråga till sköterska", "Behöver receptförnyelse");
 
-        when(userClient.getUserById(staffId, patientUser)).thenReturn(Optional.of(staffDto));
+        when(messageUserRepository.findById(staffId)).thenReturn(Optional.of(staffUser));
         when(messageRepository.save(any(Message.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         MessageResponse response = messageService.sendMessage(patientUser, request);
@@ -215,7 +215,7 @@ class MessageServiceTest {
     void sendMessage_whenValid_shouldSaveAndReturnResponse() {
         SendMessageRequest request = new SendMessageRequest(doctorId, "Fråga om medicin", "Hur ska jag ta den?");
 
-        when(userClient.getUserById(doctorId, patientUser)).thenReturn(Optional.of(doctorDto));
+        when(messageUserRepository.findById(doctorId)).thenReturn(Optional.of(doctorUser));
         when(messageRepository.save(any(Message.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         MessageResponse response = messageService.sendMessage(patientUser, request);
@@ -446,16 +446,13 @@ class MessageServiceTest {
                 messageService.getRecipients(staffCurrentUser));
         assertEquals("Only patients can query available recipients", exStaff.getMessage());
 
-        verifyNoInteractions(userClient);
+        verifyNoInteractions(messageUserRepository);
     }
 
     @Test
     void getRecipients_whenCallerIsPatient_shouldReturnDoctorsAndStaff() {
-        when(userClient.getRecipients(patientUser))
-                .thenReturn(List.of(
-                        new Recipient(doctorId, "Viktor", "Bergman", Role.DOCTOR),
-                        new Recipient(staffId, "Anna", "Sköterska", Role.STAFF)
-                ));
+        when(messageUserRepository.findAllByRoleIn(List.of(Role.DOCTOR, Role.STAFF)))
+                .thenReturn(List.of(doctorUser, staffUser));
 
         List<Recipient> recipients = messageService.getRecipients(patientUser);
 

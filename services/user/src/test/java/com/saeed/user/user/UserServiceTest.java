@@ -8,6 +8,7 @@ import com.saeed.user.common.security.Role;
 import com.saeed.user.user.dto.RecipientResponse;
 import com.saeed.user.user.dto.SyncedUserResponse;
 import com.saeed.user.user.dto.UserResponse;
+import com.saeed.user.user.event.UserEventPublisher;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +29,9 @@ class UserServiceTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private UserEventPublisher userEventPublisher;
 
     @InjectMocks
     private UserService userService;
@@ -102,6 +106,7 @@ class UserServiceTest {
         assertEquals(Role.DOCTOR, synced.role());
         assertEquals("doc-fhir-1", synced.fhirId());
         verify(userRepository).save(any(User.class));
+        verify(userEventPublisher).publishUserSynced(new UserResponse(doctorId, "Viktor", "Bergman", Role.DOCTOR));
     }
 
     @Test
@@ -117,5 +122,6 @@ class UserServiceTest {
         assertEquals("doc-fhir-2", synced.fhirId());
         assertEquals("viktor.lind@kth.se", doctorUser.getEmail());
         verify(userRepository).save(doctorUser);
+        verify(userEventPublisher).publishUserSynced(new UserResponse(doctorId, "Viktor", "Lind", Role.DOCTOR));
     }
 }

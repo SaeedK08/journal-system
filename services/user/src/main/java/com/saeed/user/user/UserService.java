@@ -8,6 +8,7 @@ import com.saeed.user.common.security.Role;
 import com.saeed.user.user.dto.RecipientResponse;
 import com.saeed.user.user.dto.SyncedUserResponse;
 import com.saeed.user.user.dto.UserResponse;
+import com.saeed.user.user.event.UserEventPublisher;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.stereotype.Service;
 
@@ -19,9 +20,11 @@ public class UserService {
     private static final String KEYCLOAK_MANAGED_PASSWORD = "KEYCLOAK_MANAGED";
 
     private final UserRepository userRepository;
+    private final UserEventPublisher userEventPublisher;
 
-    public UserService(UserRepository userRepository) {
+    public UserService(UserRepository userRepository,  UserEventPublisher userEventPublisher) {
         this.userRepository = userRepository;
+        this.userEventPublisher = userEventPublisher;
     }
 
     public SyncedUserResponse syncUser(CurrentUser currentUser) {
@@ -45,6 +48,16 @@ public class UserService {
                 ));
 
         User saved = userRepository.save(user);
+
+        userEventPublisher.publishUserSynced(
+                new UserResponse(
+                        saved.getId(),
+                        saved.getFirstName(),
+                        saved.getLastName(),
+                        saved.getRole()
+                )
+        );
+
         return new SyncedUserResponse(
                 saved.getId(),
                 saved.getFirstName(),

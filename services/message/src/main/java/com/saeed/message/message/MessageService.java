@@ -1,7 +1,5 @@
 package com.saeed.message.message;
 
-import com.saeed.message.client.UserClient;
-import com.saeed.message.client.dto.UserDto;
 import com.saeed.message.common.exception.ForbiddenException;
 import com.saeed.message.common.security.CurrentUser;
 import com.saeed.message.common.security.Role;
@@ -9,6 +7,8 @@ import com.saeed.message.message.dto.MessageResponse;
 import com.saeed.message.message.dto.Recipient;
 import com.saeed.message.message.dto.ReplyRequest;
 import com.saeed.message.message.dto.SendMessageRequest;
+import com.saeed.message.message.user.MessageUser;
+import com.saeed.message.message.user.MessageUserRepository;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.stereotype.Service;
 
@@ -18,11 +18,11 @@ import java.util.UUID;
 @Service
 public class MessageService {
     private final MessageRepository messageRepository;
-    private final UserClient userClient;
+    private final MessageUserRepository messageUserRepository;
 
-    public MessageService(MessageRepository messageRepository, UserClient userClient) {
+    public MessageService(MessageRepository messageRepository, MessageUserRepository messageUserRepository) {
         this.messageRepository = messageRepository;
-        this.userClient = userClient;
+        this.messageUserRepository = messageUserRepository;
     }
 
     public MessageResponse sendMessage(CurrentUser currentUser, SendMessageRequest request) {
@@ -50,16 +50,16 @@ public class MessageService {
             throw new IllegalArgumentException("Cannot send message to yourself");
         }
 
-        // Contact user-service to verify recipient existence and role
-        UserDto recipient = userClient.getUserById(request.recipientId(), currentUser)
+        // Fetch recipient from message-users table to verify their existence and role
+        MessageUser recipient = messageUserRepository.findById(request.recipientId())
                 .orElseThrow(() -> new EntityNotFoundException("Recipient not found: " + request.recipientId()));
 
-        if (recipient.role() != Role.DOCTOR && recipient.role() != Role.STAFF) {
+        if (recipient.getRole() != Role.DOCTOR && recipient.getRole() != Role.STAFF) {
             throw new ForbiddenException("Patients can only message clinical staff");
         }
 
         String senderName = currentUser.fullName();
-        String recipientName = (recipient.firstName() + " " + recipient.lastName()).trim();
+        String recipientName = (recipient.getFirstName() + " " + recipient.getLastName()).trim();
 
         Message message = new Message(
                 UUID.randomUUID(),
@@ -138,7 +138,14 @@ public class MessageService {
             throw new ForbiddenException("Only patients can query available recipients");
         }
 
-        return userClient.getRecipients(currentUser);
+        return messageUserRepository.findAllByRoleIn(List.of(Role.DOCTOR,  Role.STAFF)).stream()
+                .map(user -> new Recipient(
+                        user.getId(),
+                        user.getFirstName(),
+                        user.getLastName(),
+                        user.getRole()
+                ))
+                .toList();
     }
 
     private MessageResponse toResponse(Message message) {
