@@ -1,51 +1,38 @@
 # ==============================================================================
-# Scenario 02: Clinical Workflow (Reads, Writes & Access Control)
+# Scenario 02: Clinical Workflow (Reads, Writes & JWT RBAC Access Control)
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
-# 1. Login as Doctor to obtain dynamic User ID
+# 1. Obtain Doctor JWT from Keycloak
 # ------------------------------------------------------------------------------
-POST {{host}}/api/auth/login
-Content-Type: application/json
-{
-  "email": "{{doctor_email}}",
-  "password": "{{doctor_password}}"
-}
+POST {{keycloak_token_url}}
+[Form]
+grant_type: password
+client_id: {{keycloak_client_id}}
+username: {{doctor_email}}
+password: {{doctor_password}}
 HTTP 200
 [Captures]
-doctor_id: jsonpath "$.id"
-doctor_first_name: jsonpath "$.firstName"
-doctor_last_name: jsonpath "$.lastName"
-[Asserts]
-jsonpath "$.role" == "DOCTOR"
-jsonpath "$.firstName" == "Viktor"
-jsonpath "$.lastName" == "Bergman"
+doctor_token: jsonpath "$.access_token"
 
 # ------------------------------------------------------------------------------
-# 2. Login as Patient to obtain dynamic User ID
+# 2. Obtain Patient JWT from Keycloak
 # ------------------------------------------------------------------------------
-POST {{host}}/api/auth/login
-Content-Type: application/json
-{
-  "email": "{{patient_email}}",
-  "password": "{{patient_password}}"
-}
+POST {{keycloak_token_url}}
+[Form]
+grant_type: password
+client_id: {{keycloak_client_id}}
+username: {{patient_email}}
+password: {{patient_password}}
 HTTP 200
 [Captures]
-patient_id: jsonpath "$.id"
-patient_first_name: jsonpath "$.firstName"
-patient_last_name: jsonpath "$.lastName"
-[Asserts]
-jsonpath "$.role" == "PATIENT"
+patient_token: jsonpath "$.access_token"
 
 # ------------------------------------------------------------------------------
 # 3. Doctor reads Patient Demographics (Read Side)
 # ------------------------------------------------------------------------------
 GET {{host}}/api/clinical/patients/{{patient_fhir_id}}
-X-User-Id: {{doctor_id}}
-X-User-Role: DOCTOR
-X-User-FhirId: {{doctor_fhir_id}}
-X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
+Authorization: Bearer {{doctor_token}}
 HTTP 200
 [Asserts]
 header "Content-Type" contains "application/json"
@@ -59,10 +46,7 @@ jsonpath "$.gender" == "female"
 # 4. Doctor reads Patient Journal (Read Side: Conditions, Encounters, Observations)
 # ------------------------------------------------------------------------------
 GET {{host}}/api/clinical/patients/{{patient_fhir_id}}/journal
-X-User-Id: {{doctor_id}}
-X-User-Role: DOCTOR
-X-User-FhirId: {{doctor_fhir_id}}
-X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
+Authorization: Bearer {{doctor_token}}
 HTTP 200
 [Asserts]
 header "Content-Type" contains "application/json"
@@ -74,10 +58,7 @@ jsonpath "$.observations" exists
 # 5. Patient reads their own Journal (Patient Self-Service Access)
 # ------------------------------------------------------------------------------
 GET {{host}}/api/clinical/patients/{{patient_fhir_id}}/journal
-X-User-Id: {{patient_id}}
-X-User-Role: PATIENT
-X-User-FhirId: {{patient_fhir_id}}
-X-User-Name: {{patient_first_name}} {{patient_last_name}}
+Authorization: Bearer {{patient_token}}
 HTTP 200
 [Asserts]
 header "Content-Type" contains "application/json"
@@ -87,11 +68,8 @@ jsonpath "$.conditions" exists
 # 6. Doctor writes a new Diagnosis / Condition (Write Side to HAPI FHIR)
 # ------------------------------------------------------------------------------
 POST {{host}}/api/clinical/patients/{{patient_fhir_id}}/conditions
+Authorization: Bearer {{doctor_token}}
 Content-Type: application/json
-X-User-Id: {{doctor_id}}
-X-User-Role: DOCTOR
-X-User-FhirId: {{doctor_fhir_id}}
-X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
 {
   "diagnosis": "Akut faryngit (Halsfluss)",
   "note": "Patient uppvisar rodnat svalg och feber sedan 2 dagar."
@@ -111,11 +89,8 @@ jsonpath "$.note" == "Patient uppvisar rodnat svalg och feber sedan 2 dagar."
 # 7. Doctor writes a Clinical Progress Note / Observation (Write Side to HAPI FHIR)
 # ------------------------------------------------------------------------------
 POST {{host}}/api/clinical/patients/{{patient_fhir_id}}/notes
+Authorization: Bearer {{doctor_token}}
 Content-Type: application/json
-X-User-Id: {{doctor_id}}
-X-User-Role: DOCTOR
-X-User-FhirId: {{doctor_fhir_id}}
-X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
 {
   "text": "Strep-A snabbtest positivt. Ordinerar Kåvepenin 1g x 3 i 10 dagar."
 }
@@ -133,26 +108,18 @@ jsonpath "$.authorName" == "Viktor Bergman"
 # 8. Security Negative Test: Patient attempts to write a Condition (Expect 403)
 # ------------------------------------------------------------------------------
 POST {{host}}/api/clinical/patients/{{patient_fhir_id}}/conditions
+Authorization: Bearer {{patient_token}}
 Content-Type: application/json
-X-User-Id: {{patient_id}}
-X-User-Role: PATIENT
-X-User-FhirId: {{patient_fhir_id}}
-X-User-Name: {{patient_first_name}} {{patient_last_name}}
 {
   "diagnosis": "Obehörigt försök att sätta diagnos"
 }
 HTTP 403
-[Asserts]
-jsonpath "$.message" contains "Only clinical staff can create notes and diagnoses"
 
 # ------------------------------------------------------------------------------
 # 9. Security Negative Test: Patient attempts to read another Patient's record (Expect 403)
 # ------------------------------------------------------------------------------
 GET {{host}}/api/clinical/patients/different-patient-fhir-id-9999/journal
-X-User-Id: {{patient_id}}
-X-User-Role: PATIENT
-X-User-FhirId: {{patient_fhir_id}}
-X-User-Name: {{patient_first_name}} {{patient_last_name}}
+Authorization: Bearer {{patient_token}}
 HTTP 403
 [Asserts]
 jsonpath "$.message" contains "Not authorized to access other patients' records"
@@ -161,11 +128,8 @@ jsonpath "$.message" contains "Not authorized to access other patients' records"
 # 10. Validation Negative Test: Blank diagnosis is rejected (Expect 400)
 # ------------------------------------------------------------------------------
 POST {{host}}/api/clinical/patients/{{patient_fhir_id}}/conditions
+Authorization: Bearer {{doctor_token}}
 Content-Type: application/json
-X-User-Id: {{doctor_id}}
-X-User-Role: DOCTOR
-X-User-FhirId: {{doctor_fhir_id}}
-X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
 {
   "diagnosis": "   "
 }

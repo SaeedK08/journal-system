@@ -1,16 +1,22 @@
 # ==============================================================================
-# Scenario 04: Image Workflow (Upload, Annotated Edit, Download & Access Control)
+# Scenario 04: Image Workflow (Upload, Annotated Edit, Download & JWT Access Control)
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
-# 1. Login as Doctor to obtain dynamic User ID & Name
+# 1. Obtain Doctor JWT from Keycloak & Sync
 # ------------------------------------------------------------------------------
-POST {{host}}/api/auth/login
-Content-Type: application/json
-{
-  "email": "{{doctor_email}}",
-  "password": "{{doctor_password}}"
-}
+POST {{keycloak_token_url}}
+[Form]
+grant_type: password
+client_id: {{keycloak_client_id}}
+username: {{doctor_email}}
+password: {{doctor_password}}
+HTTP 200
+[Captures]
+doctor_token: jsonpath "$.access_token"
+
+POST {{host}}/api/users/sync
+Authorization: Bearer {{doctor_token}}
 HTTP 200
 [Captures]
 doctor_id: jsonpath "$.id"
@@ -20,21 +26,17 @@ doctor_last_name: jsonpath "$.lastName"
 jsonpath "$.role" == "DOCTOR"
 
 # ------------------------------------------------------------------------------
-# 2. Login as Patient to obtain dynamic User ID & Name
+# 2. Obtain Patient JWT from Keycloak
 # ------------------------------------------------------------------------------
-POST {{host}}/api/auth/login
-Content-Type: application/json
-{
-  "email": "{{patient_email}}",
-  "password": "{{patient_password}}"
-}
+POST {{keycloak_token_url}}
+[Form]
+grant_type: password
+client_id: {{keycloak_client_id}}
+username: {{patient_email}}
+password: {{patient_password}}
 HTTP 200
 [Captures]
-patient_id: jsonpath "$.id"
-patient_first_name: jsonpath "$.firstName"
-patient_last_name: jsonpath "$.lastName"
-[Asserts]
-jsonpath "$.role" == "PATIENT"
+patient_token: jsonpath "$.access_token"
 
 # ------------------------------------------------------------------------------
 # 3. Unauthenticated request is rejected (401)
@@ -48,10 +50,7 @@ jsonpath "$.message" contains "Unauthorized"
 # 4. Doctor uploads an original PNG image for Patient (201)
 # ------------------------------------------------------------------------------
 POST {{host}}/api/images/patients/{{patient_fhir_id}}
-X-User-Id: {{doctor_id}}
-X-User-Role: DOCTOR
-X-User-FhirId: {{doctor_fhir_id}}
-X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
+Authorization: Bearer {{doctor_token}}
 [Multipart]
 file: file,fixtures/sample.png; image/png
 HTTP 201
@@ -73,10 +72,7 @@ jsonpath "$.createdAt" exists
 # 5. Doctor uploads an edited/annotated copy linked to originalImageId (201)
 # ------------------------------------------------------------------------------
 POST {{host}}/api/images/patients/{{patient_fhir_id}}
-X-User-Id: {{doctor_id}}
-X-User-Role: DOCTOR
-X-User-FhirId: {{doctor_fhir_id}}
-X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
+Authorization: Bearer {{doctor_token}}
 [Multipart]
 file: file,fixtures/sample.png; image/png
 originalImageId: {{original_image_id}}
@@ -92,10 +88,7 @@ jsonpath "$.originalImageId" == "{{original_image_id}}"
 # 6. Patient is forbidden from uploading images (403)
 # ------------------------------------------------------------------------------
 POST {{host}}/api/images/patients/{{patient_fhir_id}}
-X-User-Id: {{patient_id}}
-X-User-Role: PATIENT
-X-User-FhirId: {{patient_fhir_id}}
-X-User-Name: {{patient_first_name}} {{patient_last_name}}
+Authorization: Bearer {{patient_token}}
 [Multipart]
 file: file,fixtures/sample.png; image/png
 HTTP 403
@@ -104,10 +97,7 @@ HTTP 403
 # 7. Patient lists their own images (200) and sees both original & edited copy
 # ------------------------------------------------------------------------------
 GET {{host}}/api/images/patients/{{patient_fhir_id}}
-X-User-Id: {{patient_id}}
-X-User-Role: PATIENT
-X-User-FhirId: {{patient_fhir_id}}
-X-User-Name: {{patient_first_name}} {{patient_last_name}}
+Authorization: Bearer {{patient_token}}
 HTTP 200
 [Asserts]
 header "Content-Type" contains "application/json"
@@ -118,10 +108,7 @@ jsonpath "$[*].id" contains "{{edited_image_id}}"
 # 8. Patient downloads their own original image binary (200)
 # ------------------------------------------------------------------------------
 GET {{host}}/api/images/{{original_image_id}}/file
-X-User-Id: {{patient_id}}
-X-User-Role: PATIENT
-X-User-FhirId: {{patient_fhir_id}}
-X-User-Name: {{patient_first_name}} {{patient_last_name}}
+Authorization: Bearer {{patient_token}}
 HTTP 200
 [Asserts]
 header "Content-Type" == "image/png"
@@ -132,10 +119,7 @@ bytes count == 70
 # 9. Doctor downloads the edited image binary (200)
 # ------------------------------------------------------------------------------
 GET {{host}}/api/images/{{edited_image_id}}/file
-X-User-Id: {{doctor_id}}
-X-User-Role: DOCTOR
-X-User-FhirId: {{doctor_fhir_id}}
-X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
+Authorization: Bearer {{doctor_token}}
 HTTP 200
 [Asserts]
 header "Content-Type" == "image/png"
@@ -145,20 +129,14 @@ bytes count == 70
 # 10. Patient cannot list another patient's images (403)
 # ------------------------------------------------------------------------------
 GET {{host}}/api/images/patients/unauthorized-other-patient
-X-User-Id: {{patient_id}}
-X-User-Role: PATIENT
-X-User-FhirId: {{patient_fhir_id}}
-X-User-Name: {{patient_first_name}} {{patient_last_name}}
+Authorization: Bearer {{patient_token}}
 HTTP 403
 
 # ------------------------------------------------------------------------------
 # 11. Doctor cannot link originalImageId to a different patient (400)
 # ------------------------------------------------------------------------------
 POST {{host}}/api/images/patients/other-patient-fhir-id
-X-User-Id: {{doctor_id}}
-X-User-Role: DOCTOR
-X-User-FhirId: {{doctor_fhir_id}}
-X-User-Name: {{doctor_first_name}} {{doctor_last_name}}
+Authorization: Bearer {{doctor_token}}
 [Multipart]
 file: file,fixtures/sample.png; image/png
 originalImageId: {{original_image_id}}

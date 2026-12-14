@@ -1,10 +1,17 @@
 # Medical Journal System (Journalsystem)
 
-A microservices-based, FHIR-integrated electronic health record (EHR), clinical messaging, medical imaging, and reactive search platform built for course **CM1007** at KTH Royal Institute of Technology.
+A cloud-deployed, microservices-based, FHIR-integrated electronic health record (EHR), clinical messaging, medical imaging, and reactive search platform built for course **CM1007** at KTH Royal Institute of Technology.
 
-The system is composed of **five independent microservices** across two runtimes (Java/Spring and Node.js/TypeScript) behind an **Nginx API gateway & React SPA**, running on a **local Kubernetes (`kind`)** cluster (with Docker Compose also supported for local development).
+The system is composed of **five independent microservices** across two runtimes (Java 25 / Spring Boot 4 and Node.js 22 / TypeScript / Hono), secured with **Keycloak OAuth2/OIDC + JWT RBAC**, decoupled with **Apache Kafka** event streaming, and continuously tested & deployed to **KTH `cbhcloud`** via **GitHub Actions CI/CD**.
 
-> The original Lab 1 monolith is preserved at git tag `lab1-final`.
+> Previous milestones are preserved at git tags `lab1-final` (monolith) and `lab2-final` (local `kind` microservices).
+
+---
+
+## Live Cloud Deployment (`cbhcloud`)
+
+- **Application URL:** `https://skassab-frontend.app.cloud.cbh.kth.se`
+- **Keycloak OIDC Realm:** `https://skassab-keycloak.app.cloud.cbh.kth.se/realms/journal`
 
 ---
 
@@ -13,35 +20,43 @@ The system is composed of **five independent microservices** across two runtimes
 ```text
                        Browser / Hurl Tests
                                 │
-                    http://localhost:8080
-             (kind hostPort 8080 -> NodePort 30080)
+             1. OIDC Login (PKCE) ──────────► Keycloak (skassab-keycloak)
+                ◄── Signed RS256 JWT           (Realm: journal, MySQL-backed)
+                                │
+             2. HTTPS + Authorization: Bearer <JWT>
                                 │
 ┌───────────────────────────────▼───────────────────────────────┐
-│             frontend (React + Vite + Nginx Gateway)           │
-│                     ClusterIP / NodePort :80                  │
+│             frontend (React 19 + keycloak-js + Nginx)         │
+│       Env-templated API Gateway (NGINX_ENVSUBST_FILTER)       │
 └───┬──────────────┬───────────────┬──────────────┬─────────────┘
-    │              │               │              │
-    │ /api/auth    │ /api/clinical │ /api/messages│ /api/images      /api/search
-    │ /api/users   │               │              │                       │
+    │ /api/users   │ /api/clinical │ /api/messages│ /api/images      /api/search
     ▼              ▼               ▼              ▼                       ▼
 ┌─────────┐  ┌───────────┐  ┌────────────┐  ┌───────────┐          ┌────────────┐
 │  user-  │  │ clinical- │  │  message-  │  │  image-   │          │  search-   │
 │ service │  │  service  │  │  service   │  │  service  │          │  service   │
-│  :8081  │◄─┤   :8082   │  │   :8083    │  │   :8084   │          │   :8085    │
+│  :8081  │  │   :8082   │  │   :8083    │  │   :8084   │          │   :8085    │
 │ Spring  │  │  Spring   │  │   Spring   │  │  Node.js  │          │  Spring    │
 │   MVC   │  │    MVC    │  │    MVC     │  │ TS + Hono │          │  WebFlux   │
 └────┬────┘  └─────┬─────┘  └─────┬──────┘  └─────┬─────┘          └─────┬──────┘
+     │             │              ▲               │                      │
+     │ publish     │              │ consume       │                      │
+     │ user-synced │              │ user-synced   │                      │
+     ▼             │              │               │                      │
+┌──────────────────┼──────────────┘               │                      │
+│  Apache Kafka (KRaft, skassab-kafka:9092)       │                      │
+│  Topic: user-synced (Event-Carried State)       │                      │
+└──────────────────┼──────────────────────────────┘                      │
      │             │              │               │                      │
-     │             │       (HTTP lookup           │                      │
-     │             │       to user-service)       │                      │
      ▼             │              ▼               ▼                      │
 ┌──────────────────┼──────────────┐       ┌───────────────┐              │
-│   mysql-service  │   (MySQL 8.4)│       │image-db-service              │
-│  • users         │   PVC: 1Gi   │       │  (MySQL 8.4)  │              │
-│  • messages      │              │       │  • images     │              │
-└──────────────────┼──────────────┘       │    MEDIUMBLOB │              │
-                   │                      │  PVC: 1Gi     │              │
-                   ▼                      └───────────────┘              ▼
+│   skassab-mysql  │   (MySQL 8.4)│       │skassab-image-db              │
+│  • journal DB:   │              │       │  (MySQL 8.4)  │              │
+│    users,        │              │       │  • images     │              │
+│    messages,     │              │       │    MEDIUMBLOB │              │
+│    message_users │              │       └───────────────┘              │
+│  • keycloak DB   │              │                                      │
+└──────────────────┼──────────────┘                                      │
+                   ▼                                                     ▼
           ┌────────────────────────────────────────────────────────────────┐
           │         HAPI FHIR R4 Cloud Server (KTH cbhcloud)               │
           │  • Patient, Practitioner, Condition, Observation, Encounter    │
@@ -52,141 +67,84 @@ The system is composed of **five independent microservices** across two runtimes
 
 | Service | Port | Tech Stack | Storage / Upstream | Responsibility |
 |---|---|---|---|---|
-| **`user-service`** | `8081` | Java 25, Spring MVC, JPA, BCrypt | `mysql-service` (`users`) | Signup, login, roles (`PATIENT`, `DOCTOR`, `STAFF`), recipient & user lookup |
-| **`clinical-service`** | `8082` | Java 25, Spring MVC, HAPI R4 Client | HAPI FHIR R4 (stateless) | Identity lookup, patient demographics, journal reads, creating diagnoses & notes |
-| **`message-service`** | `8083` | Java 25, Spring MVC, JPA | `mysql-service` (`messages`) + `user-service` HTTP | Threaded patient-staff messaging with copied display names |
-| **`image-service`** | `8084` | Node.js 22, TypeScript, Hono, `mysql2` | Dedicated `image-db-service` (`images`, `MEDIUMBLOB`) | Upload, metadata listing, binary download, immutable originals + linked edited copies |
-| **`search-service`** | `8085` | Java 25, Spring WebFlux (Netty), `WebClient` | HAPI FHIR R4 (stateless, non-blocking) | Reactive search by patient name/condition (`Mono.zip`), practitioners, doctor patients & encounters with `expand` pagination |
-| **`frontend`** | `80` (`8080` host) | React 19, TypeScript, Vite, Nginx | Reverse proxy to all 5 services | SPA UI (Patient & Doctor portals, canvas image editor, search) + path-based gateway |
-
-### Security & Role-Based Access Control (RBAC)
-Every backend service independently validates identity headers (`X-User-Id`, `X-User-Role`, `X-User-FhirId`, `X-User-Name`) in its own filter/middleware (`AuthFilter` in MVC, `AuthWebFilter` in WebFlux, `authMiddleware` in Hono):
-- Missing or invalid headers $\rightarrow$ **`401 Unauthorized`** (only `/api/ping`, `/api/auth/*`, and `/api/clinical/lookup` are open).
-- **`PATIENT`**: Views own demographics, journal, and own images only (`403` on other patients' records, image uploads, clinical writes, or search endpoints). Can initiate messages only to `DOCTOR`/`STAFF`.
-- **`DOCTOR` & `STAFF`**: Full clinical read/write access, image upload & annotation (preserving original images), reactive search across patients/practitioners/encounters, and replying to patient message threads.
+| **`user-service`** | `8081` | Java 25, Spring MVC, OAuth2 Resource Server, JPA, Spring Kafka | `skassab-mysql` (`users`) + Kafka producer (`user-synced`) | Syncs authenticated Keycloak users (`POST /api/users/sync`) and publishes `user-synced` events to Kafka |
+| **`clinical-service`** | `8082` | Java 25, Spring MVC, OAuth2 Resource Server, HAPI R4 Client | HAPI FHIR R4 (stateless) | Identity lookup, patient demographics, journal reads, creating diagnoses & clinical notes |
+| **`message-service`** | `8083` | Java 25, Spring MVC, OAuth2 Resource Server, JPA, Spring Kafka | `skassab-mysql` (`messages`, `message_users`) + Kafka consumer | Threaded patient–staff messaging backed by local `message_users` read projection synced via Kafka (zero REST calls to `user-service`) |
+| **`image-service`** | `8084` | Node.js 22, TypeScript, Hono, `jose` JWKS, `mysql2` | Dedicated `skassab-image-db` (`images`, `MEDIUMBLOB`) | Upload, metadata listing, binary download, immutable originals + linked edited copies |
+| **`search-service`** | `8085` | Java 25, Spring WebFlux (Netty), Reactive OAuth2 Resource Server, `WebClient` | HAPI FHIR R4 (stateless, non-blocking) | Reactive search by patient name/condition (`Mono.zip`), practitioners, doctor patients & encounters with `.expand()` pagination |
+| **`frontend`** | `80` (`8080` local) | React 19, TypeScript, Vite, `keycloak-js`, Nginx | Reverse proxy to all 5 services | SPA UI (Keycloak OIDC PKCE login, Patient & Doctor portals, canvas image editor, reactive search) + path-based gateway |
 
 ---
 
-## Features Implemented (Lab 1 & Lab 2)
+## Lab 3: DevOps, Security & Event Streaming
 
-- [x] **5-Service Microservices Architecture:** Split monolith into `user`, `clinical`, and `message`, plus brand-new polyglot `image` (Node.js/TypeScript/Hono with its own decoupled MySQL database) and reactive `search` (Spring WebFlux/Netty).
-- [x] **Reactive Non-Blocking Search (`search-service`):**
-  - Uses Spring `WebClient` + Jackson 3 `JsonNode` directly against HAPI FHIR REST JSON (zero blocking HAPI `IGenericClient`, zero `.block()` calls).
-  - Reactive pagination via Reactor `.expand(...)` + `.take(maxPages)` following FHIR `Bundle.link[relation="next"]`.
-  - Concurrent `name + condition` intersection via `Mono.zip(...)`, FHIR `_include` joins (`Condition:subject`, `Encounter:subject`), `.distinct(...)` deduplication, and `502 Bad Gateway` mapping on upstream HAPI errors.
-- [x] **Medical Image Service & Canvas Editor (`image-service` + Frontend):**
-  - Decoupled MySQL 8.4 database (`MEDIUMBLOB` with strict `CHECK` constraints, `INT UNSIGNED`, self-referencing `original_image_id` FK, and `TIMESTAMP(3)`).
-  - Metadata listing (`no SELECT *`) separated from on-demand binary `/file` download with session-scoped in-memory blob caching (cleared on logout).
-  - Pure HTML5 `<canvas>` editor for doctors/staff: freehand drawing, draggable inline text boxes, crop tool, color/size controls, Undo/Reset, saving full-resolution PNGs as new linked copies without altering originals.
-- [x] **Local Kubernetes Deployment (`kind`):**
-  - Dedicated manifests under `k8s/` for all 8 workloads (2 MySQL databases with PVCs & `Recreate` strategy, 5 microservices with `/api/ping` readiness probes, and Nginx frontend exposed via NodePort `30080` $\rightarrow$ `localhost:8080`).
-- [x] **Automated Unit & End-to-End Scenario Tests:**
-  - 83 fast unit tests across all 5 services (JUnit 5 + Mockito, Reactor `StepVerifier`, Node `node:test`).
-  - 5 Hurl end-to-end user story scenarios (52 requests) running through the gateway against Kubernetes.
+### 1. Automated CI/CD Pipeline ([`.github/workflows/ci-cd.yaml`](.github/workflows/ci-cd.yaml))
+Every push to `master` triggers a 3-stage GitHub Actions pipeline:
+1. **`test-java`:** Runs `./mvnw test` across `search`, `user`, `message`, and `clinical` on Java 25 with Maven dependency caching.
+2. **`test-node`:** Runs `npm ci && npm test` in `services/image` and `npm ci && npm run build` in `frontend` on Node.js 22.
+3. **`deploy` (`needs: [test-java, test-node]`):** Only if **all** unit tests and builds pass, a 6-service matrix job builds each Docker image and pushes it to `registry.cloud.cbh.kth.se`, triggering automatic rolling updates on `cbhcloud`.
 
----
+### 2. Keycloak OAuth2 / OIDC & JWT RBAC
+- **External Identity Provider:** Deployed `quay.io/keycloak/keycloak:26.0` on `cbhcloud` (backed by a dedicated `keycloak` MySQL database) with realm `journal`, SPA client `journal-frontend` (PKCE `S256`), custom `fhirId` protocol mapper, and realm roles `PATIENT`, `DOCTOR`, `STAFF`.
+- **Zero-Trust Microservice Validation:** Every backend microservice independently verifies the `Authorization: Bearer <JWT>` signature (RS256 via Keycloak JWKS), expiration, and issuer (`iss`), and maps `realm_access.roles` to application roles:
+  - **Spring MVC services (`user`, `clinical`, `message`):** `spring-boot-starter-oauth2-resource-server` + stateless `SecurityFilterChain` + `@AuthenticationPrincipal Jwt`.
+  - **Reactive WebFlux (`search`):** `@EnableWebFluxSecurity` + `SecurityWebFilterChain` + `ReactiveJwtAuthenticationConverterAdapter` enforcing `hasAnyRole("DOCTOR", "STAFF")` on `/api/search/**`.
+  - **Node.js / Hono (`image`):** `jose` (`createRemoteJWKSet` + `jwtVerify`) in Hono auth middleware with injectable `TokenVerifier` for offline unit testing.
+- **Object-Level Ownership Checks:** Patients can only access their own `fhirId` clinical records/images and message conversations where they are a participant (`403 Forbidden` otherwise).
 
-## Getting Started
-
-### Prerequisites
-- [Docker](https://www.docker.com/) & Docker Compose
-- [kind](https://kind.sigs.k8s.io/) & `kubectl` (for local Kubernetes)
-- [Hurl](https://hurl.dev/) (`brew install hurl` on macOS) for end-to-end scenario tests
-- Java 25 & Node.js 22+ (only needed for running unit tests or local dev outside Docker)
-
----
-
-### Option 1: Local Kubernetes (`kind`) — Recommended
-
-```bash
-# 1. Create the kind cluster (maps localhost:8080 -> NodePort 30080)
-kind create cluster --name journal-cluster --config k8s/kind-config.yaml
-
-# 2. Build all local service images
-docker compose build
-
-# 3. Load images into the kind cluster
-for img in user-service clinical-service message-service image-service search-service frontend; do
-  kind load docker-image "journal-system-${img}:latest" --name journal-cluster
-done
-
-# 4. Apply secrets, PVCs, ConfigMap, and databases
-kubectl apply -f k8s/config/mysql-secret.yaml
-kubectl apply -f k8s/config/configmap.yaml
-kubectl apply -f k8s/mysql-pvc.yaml
-kubectl apply -f k8s/mysql.yaml
-
-kubectl apply -f k8s/config/image-db-secret.yaml
-kubectl apply -f k8s/image-db-pvc.yaml
-kubectl apply -f k8s/image-db.yaml
-
-# 5. Apply all 5 backend microservices
-kubectl apply -f k8s/user-service.yaml
-kubectl apply -f k8s/clinical-service.yaml
-kubectl apply -f k8s/message-service.yaml
-kubectl apply -f k8s/image-service.yaml
-kubectl apply -f k8s/search-service.yaml
-
-# 6. Apply frontend gateway once backend services are registered
-kubectl apply -f k8s/frontend.yaml
-
-# 7. Verify all 8 pods are 1/1 Running
-kubectl get pods
-```
-
-Open **[http://localhost:8080](http://localhost:8080)** in your browser.
-
----
-
-### Option 2: Docker Compose
-
-```bash
-docker compose up -d --build
-```
-
-| Service | Host Port |
-|---|---|
-| Frontend / API Gateway (Nginx) | [http://localhost:8080](http://localhost:8080) |
-| `user-service` | `8081` |
-| `clinical-service` | `8082` |
-| `message-service` | `8083` |
-| `image-service` | `8084` |
-| `search-service` | `8085` |
-| `journal-db` (MySQL) | `3306` |
-| `journal-image-db` (MySQL) | `3307` |
+### 3. Apache Kafka Event Streaming (Higher Grade)
+- **Single-Node KRaft Broker:** Deployed `apache/kafka:3.9.0` (`skassab-kafka:9092`, combined `broker,controller` mode—no Zookeeper) as a private service on `cbhcloud`.
+- **REST $\rightarrow$ Kafka Replacement (Event-Carried State Transfer):**
+  - Previously, `message-service` made synchronous HTTP calls to `user-service` (`GET /api/users/{id}` and `GET /api/users/recipients`) via `UserClient`.
+  - Now, `user-service` (`UserEventPublisher`) publishes a JSON event to topic **`user-synced`** (keyed by `userId`) whenever a user logs in and syncs (`POST /api/users/sync`).
+  - `message-service` (`UserEventConsumer`, `@KafkaListener(topics = "user-synced", groupId = "message-service")`) pulls events from Kafka and idempotently upserts its local `message_users` table.
+  - `UserClient` and all synchronous REST calls between `message-service` and `user-service` have been completely removed—messaging remains fully functional even if `user-service` is unavailable.
 
 ---
 
 ## Testing Suite
 
-### 1. Unit Tests (83 tests across all 5 services)
+### 1. Unit Tests (82 tests across all 5 services — run in GitHub Actions)
 
 ```bash
-(cd services/user && ./mvnw test)
-(cd services/clinical && ./mvnw test)
-(cd services/message && ./mvnw test)
-(cd services/search && ./mvnw test)     # Reactor StepVerifier + Mockito
-(cd services/image && npm test)         # Node test runner + Hono app.request()
+(cd services/user && ./mvnw test)       # 8 tests (UserServiceTest + UserEventPublisherTest)
+(cd services/clinical && ./mvnw test)   # 23 tests (ClinicalApplicationTests + ClinicalServiceTest)
+(cd services/message && ./mvnw test)    # 28 tests (MessageServiceTest + UserEventConsumerTest)
+(cd services/search && ./mvnw test)     # 6 tests (SearchApplicationTests + Reactor StepVerifier)
+(cd services/image && npm test)         # 17 tests (Node test runner + Hono app.request() + JWT auth)
 ```
 
-### 2. End-to-End Scenario Tests (Hurl — 52 requests)
+### 2. End-to-End Scenario Tests (Hurl with Live Keycloak JWTs)
 
 ```bash
-# Copy template once and fill in credentials
+# Copy template once and fill in Keycloak demo credentials
 cp hurl-tests/vars.env.example hurl-tests/vars.env
 
-# Run all 5 user story scenarios against http://localhost:8080
+# Run all 5 user story scenarios against cbhcloud (or local host)
 hurl --test --variables-file hurl-tests/vars.env hurl-tests/scenarios/*.hurl
 ```
 
-| Scenario File | Requests | User Story Verified |
-|---|---|---|
-| `01_auth_and_lookup.hurl` | 8 | FHIR identity lookup, login capture, `404` unknown ID, `401` bad password / missing headers |
-| `02_clinical_workflow.hurl` | 10 | Doctor reads patient journal, authors diagnosis & progress note, course tag & author check, `403` patient write, `400` blank diagnosis |
-| `03_messaging_thread.hurl` | 11 | Recipient lookup via `user-service`, patient sends message, doctor inbox & `"Sv: "` reply, thread verification, `403` isolation |
-| `04_image_workflow.hurl` | 11 | Doctor uploads original PNG & linked edited copy (`originalImageId`), patient lists & downloads own binary, `401`/`403`/`400` checks |
-| `05_search_workflow.hurl` | 12 | Reactive patient search (name, condition, concurrent `Mono.zip`), practitioner lookup capture $\rightarrow$ doctor's patients & dated encounters, `401`/`403`/`400` |
-| **Total** | **52** | **100% Pass (~4.5s against local Kubernetes)** |
+| Scenario File | User Story Verified |
+|---|---|
+| `01_auth_and_lookup.hurl` | FHIR identity lookup, Keycloak token issuance & `POST /api/users/sync`, `404` unknown ID, `401` invalid credentials / missing JWT |
+| `02_clinical_workflow.hurl` | Doctor reads patient demographics & journal, authors diagnosis & progress note, `403` patient write & cross-patient access, `400` blank diagnosis |
+| `03_messaging_thread.hurl` | Keycloak sync $\rightarrow$ Kafka `user-synced` $\rightarrow$ `message_users` recipients lookup, patient sends message, doctor inbox & `"Sv: "` reply, thread check, `403`/`401`/`400` security checks |
+| `04_image_workflow.hurl` | Doctor uploads original PNG & linked edited copy (`originalImageId`), patient lists & downloads own binary, `401`/`403`/`400` checks |
+| `05_search_workflow.hurl` | Reactive patient search (name, condition, concurrent `Mono.zip`), practitioner lookup capture $\rightarrow$ doctor's patients & dated encounters, `401`/`403`/`400` |
+
+---
+
+## Local Development (`kind` / Docker Compose)
+
+Both local Kubernetes (`k8s/`) and Docker Compose (`docker-compose.yaml`) are supported. `frontend/nginx.conf` uses `envsubst` (`NGINX_ENVSUBST_FILTER=_SERVICE_URL$`) with local defaults in `frontend/Dockerfile` and `cbhcloud` overrides in production.
+
+```bash
+# Docker Compose
+docker compose up -d --build
+
+# Or local kind cluster (see k8s/ manifests)
+kind create cluster --name journal-cluster --config k8s/kind-config.yaml
+```
 
 ---
 
@@ -194,39 +152,33 @@ hurl --test --variables-file hurl-tests/vars.env hurl-tests/scenarios/*.hurl
 
 ```text
 journal-system/
+├── .github/workflows/ci-cd.yaml    # Automated CI/CD (Java & Node tests -> 6-image matrix deploy)
 ├── services/
-│   ├── user/               # Spring MVC + MySQL (8081)
-│   ├── clinical/           # Spring MVC + HAPI FHIR R4 (8082)
-│   ├── message/            # Spring MVC + MySQL + UserClient (8083)
-│   ├── image/              # Node.js + TypeScript + Hono + dedicated MySQL (8084)
-│   └── search/             # Spring WebFlux + WebClient + StepVerifier (8085)
+│   ├── user/                       # Spring MVC + Keycloak JWT + MySQL + Kafka Producer (8081)
+│   ├── clinical/                   # Spring MVC + Keycloak JWT + HAPI FHIR R4 (8082)
+│   ├── message/                    # Spring MVC + Keycloak JWT + MySQL + Kafka Consumer (8083)
+│   ├── image/                      # Node.js + Hono + jose JWKS + dedicated MySQL (8084)
+│   └── search/                     # Spring WebFlux + Reactive JWT + WebClient (8085)
 ├── frontend/
 │   ├── src/
-│   │   ├── api.ts                  # Typed API client + FormData & image blob cache
+│   │   ├── keycloak.ts             # keycloak-js OIDC PKCE init singleton
+│   │   ├── api.ts                  # Bearer-token API client + user sync + image blob cache
 │   │   ├── App.tsx                 # Patient Dashboard & Doctor Clinical Portal
 │   │   ├── PatientImagesSection.tsx # Lazy-loaded image gallery & upload UI
 │   │   ├── ImageEditorModal.tsx    # Pure HTML5 canvas editor (draw, text, crop)
 │   │   └── SearchSection.tsx       # Reactive search UI for clinical staff
-│   ├── nginx.conf                  # SPA static server + API reverse proxy gateway
+│   ├── nginx.conf                  # Parameterized SPA & API gateway template
 │   └── Dockerfile
-├── k8s/
-│   ├── kind-config.yaml            # 1-node kind cluster (host 8080 -> NodePort 30080)
-│   ├── config/                     # Secrets & ConfigMap
-│   ├── mysql-pvc.yaml / mysql.yaml
-│   ├── image-db-pvc.yaml / image-db.yaml
-│   ├── user-service.yaml / clinical-service.yaml / message-service.yaml
-│   ├── image-service.yaml / search-service.yaml / frontend.yaml
-├── hurl-tests/
-│   ├── scenarios/                  # 5 automated Hurl user-story scenarios + PNG fixture
-│   └── vars.env.example
+├── k8s/                            # Local kind Kubernetes manifests
+├── hurl-tests/                     # 5 E2E Hurl scenarios (Keycloak JWTs) + PNG fixture
 ├── docker-compose.yaml
 └── README.md
 ```
 
 ---
 
-## Roadmap
+## Course Milestones
 
-- **Lab 1:** Monolith with HAPI FHIR R4 integration, RBAC, messaging, unit & Hurl tests (`lab1-final`). *(Completed)*
-- **Lab 2:** 5 microservices (including Node/Hono image service + canvas editor and reactive Spring WebFlux search service), local Kubernetes (`kind`), and 5 end-to-end Hurl scenarios. *(Completed)*
-- **Lab 3:** Cloud deployment (cbhcloud), Keycloak OAuth2/OIDC authentication, CI/CD, and Kafka event streaming.
+- **Lab 1 (`lab1-final`):** Monolith with HAPI FHIR R4 integration, RBAC, messaging, unit & Hurl tests. *(Completed)*
+- **Lab 2 (`lab2-final`):** 5 microservices (including Node/Hono image service + canvas editor and reactive Spring WebFlux search service), local Kubernetes (`kind`), and 5 end-to-end Hurl scenarios. *(Completed)*
+- **Lab 3:** GitHub Actions CI/CD, KTH `cbhcloud` deployment, Keycloak OAuth2/OIDC + JWT RBAC across all services, and Apache Kafka event streaming (`user-synced`). *(Completed)*
